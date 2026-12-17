@@ -1,0 +1,10 @@
+{
+  "project": "myscoutee-server",
+  "type": "source",
+  "depends_on": [
+    "myscoutee-base"
+  ],
+  "variables": {
+    "LAB_GITHUB_REPOSITORY": "fssrepository/myscoutee-server"
+  }
+}

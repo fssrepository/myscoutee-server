@@ -1,0 +1,8 @@
+# Inactive example: GitHub reads this only at .github/dependabot.yml.
+# Gradle settings, wrapper and version catalog belong to /java.
+version: 2
+updates:
+  - package-ecosystem: "gradle"
+    directory: "/java"
+    schedule:
+      interval: "weekly"
