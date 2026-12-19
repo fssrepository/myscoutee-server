@@ -276,22 +276,15 @@ public class FeedbackService {
                 feedbackEvent,
                 buildFeedbackUsersById(activeUser, List.of(feedbackEvent), List.of(), minglePeers),
                 activeUser, minglePeers);
-        if (isMingleEvent(feedbackEvent)) {
-            Map<String, FeedbackCardDto> cardsById = new LinkedHashMap<>();
-            allowedCards.forEach(card -> cardsById.put(card.id(), card));
-            for (FeedbackCardDto submitted : safeDetailCards(feedback.cards())) {
-                FeedbackCardDto allowed = submitted == null ? null : cardsById.get(normalizeId(submitted.id()));
-                if (allowed == null || !Objects.equals(allowed.kind(), submitted.kind())
-                        || !Objects.equals(normalizeId(allowed.targetUserId()), normalizeId(submitted.targetUserId()))) {
-                    throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid feedback target for this event.");
-                }
+        Map<String, FeedbackCardDto> cardsById = new LinkedHashMap<>();
+        allowedCards.forEach(card -> cardsById.put(card.id(), card));
+        for (FeedbackCardDto submitted : safeDetailCards(feedback.cards())) {
+            FeedbackCardDto allowed = submitted == null ? null : cardsById.get(normalizeId(submitted.id()));
+            if (allowed == null || !Objects.equals(allowed.kind(), submitted.kind())
+                    || !Objects.equals(normalizeId(allowed.targetUserId()), normalizeId(submitted.targetUserId()))) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid feedback target for this event.");
             }
         }
-        Set<String> allowedTargetUserIds = allowedCards.stream()
-                        .map(FeedbackCardDto::targetUserId)
-                        .map(this::normalizeId)
-                        .filter(StringUtils::hasText)
-                        .collect(LinkedHashSet::new, Set::add, Set::addAll);
 
         String nowIso = firstNonBlank(feedback.submittedAtIso(), Instant.now().toString());
         FeedbackState previousState = feedbackStatesRepository.findByViewerUserIdAndEventId(userId, eventId).orElse(null);
@@ -343,7 +336,6 @@ public class FeedbackService {
                 wasSubmitted, wasRemoved, true, false);
         counterWork.finish(feedbackStatesRepository.save(state));
         LinkedHashSet<String> notificationTargetUserIds = new LinkedHashSet<>(changedTargetUserIds);
-        notificationTargetUserIds.retainAll(allowedTargetUserIds);
         notificationTargetUserIds.remove(userId);
         enqueueFeedbackNotification(
                 feedbackEvent,

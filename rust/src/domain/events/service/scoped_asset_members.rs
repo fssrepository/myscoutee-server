@@ -90,15 +90,28 @@ pub(super) async fn scoped(
     let Some(asset) = cursor.try_next().await? else {
         return Ok(vec![]);
     };
+    scoped_roster(db, &asset, id, event, stage, request, pending, &rows).await
+}
+
+pub(super) async fn scoped_roster(
+    db: &Database,
+    asset: &Document,
+    id: &str,
+    event: &str,
+    stage: &str,
+    request: &str,
+    pending: bool,
+    rows: &[Document],
+) -> Result<Vec<Document>> {
     let manager = resolve_manager(db, id, event, stage, true).await?;
     let owner = text(&asset, "ownerUserId");
-    let mut users = HashMap::<String, Document>::new();
+    let mut users = HashMap::<&str, &Document>::new();
     for row in rows {
         let user = text(&row, "userId");
         if users.get(user).is_none_or(|old| {
             sortable_date(text(&row, "updatedDate")) >= sortable_date(text(old, "updatedDate"))
         }) {
-            users.insert(user.to_owned(), row);
+            users.insert(user, row);
         }
     }
     let mut result = vec![];
@@ -130,7 +143,7 @@ pub(super) async fn scoped(
         if uid.is_empty() || uid == owner {
             continue;
         }
-        let stored = users.get(uid).unwrap_or(&empty);
+        let stored = users.get(uid).copied().unwrap_or(&empty);
         let state = status(r);
         let managed = state == "accepted"
             && status(stored) == "accepted"
@@ -147,7 +160,9 @@ pub(super) async fn scoped(
             requested
         };
         let key = member_id(r);
-        let key = if key.is_empty() {
+        let key = if key.is_empty() && !text(r, "id").is_empty() {
+            text(r, "id").to_owned()
+        } else if key.is_empty() {
             format!("asset-scope-request:{id}:{uid}")
         } else {
             key

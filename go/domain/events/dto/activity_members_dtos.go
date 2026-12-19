@@ -23,6 +23,7 @@ type MembersRequest struct {
 	UserIDs        []string      `json:"userIds"`
 	TargetUserID   string        `json:"targetUserId"`
 	Action         string        `json:"action"`
+	TargetMemberID string        `json:"targetMemberId"`
 	EventID        string        `json:"eventId"`
 	SubEventID     string        `json:"subEventId"`
 	AssetRequestID string        `json:"assetRequestId"`

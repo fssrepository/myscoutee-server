@@ -39,17 +39,20 @@ class OperatorUpdateReleaseServiceTest {
         properties.setReleasePublicKeyPath(directory.resolve("public.der"));
         var key = KeyPairGenerator.getInstance("Ed25519").generateKeyPair();
         Files.write(properties.getReleasePublicKeyPath(), key.getPublic().getEncoded());
-        String url = downloadOrigin + "/" + properties.getGithubRepository() + "/releases/download/v1.2.3/myscoutee_1.2.3_amd64.deb";
-        String metadataUrl = downloadOrigin + "/" + properties.getGithubRepository() + "/releases/download/v1.2.3/myscoutee-update.json";
+        properties.setPackageName("myscoutee");
+        String prefix = downloadOrigin + "/" + properties.getGithubRepository() + "/releases/download/v1.6.1/";
+        String deb = properties.getPackageName() + "_1.6.1-java_amd64.deb";
+        String url = prefix + deb;
+        String metadataUrl = prefix + "myscoutee-update-java.json";
         var manifest = new java.util.LinkedHashMap<String, Object>();
-        manifest.put("manifest_version", "1"); manifest.put("release_version", "1.2.3");
+        manifest.put("manifest_version", "1"); manifest.put("release_version", "1.6.1");
         manifest.put("channel", "stable"); manifest.put("published_at", "2026-09-16T12:00:00Z");
-        manifest.put("minimum_compatible_version", "1.0.0"); manifest.put("maximum_compatible_version", "1.2.2");
+        manifest.put("minimum_compatible_version", "1.6.0"); manifest.put("maximum_compatible_version", "1.6.0");
         manifest.put("artifact_url", url); manifest.put("artifact_size_bytes", 123);
         manifest.put("artifact_sha256", "sha256:" + "a".repeat(64));
         manifest.put("package_signing_key_id", ReleaseProtocol.packageSigningKeyId(key.getPublic().getEncoded()));
         manifest.put("backup_required", false); manifest.put("expected_downtime_seconds", 300);
-        manifest.put("status", "AVAILABLE"); manifest.put("release_notes_url", "https://github.com/" + properties.getGithubRepository() + "/releases/tag/v1.2.3");
+        manifest.put("status", "AVAILABLE"); manifest.put("release_notes_url", "https://github.com/" + properties.getGithubRepository() + "/releases/tag/v1.6.1");
         var signature = Signature.getInstance("Ed25519");
         signature.initSign(key.getPrivate());
         signature.update(ReleaseProtocol.releasePackage(mapper.convertValue(manifest, UpdateManifest.class)));
@@ -60,7 +63,7 @@ class OperatorUpdateReleaseServiceTest {
                 + Base64.getEncoder().encodeToString(key.getPrivate().getEncoded())
                 + "\n-----END PRIVATE KEY-----\n");
         Path source = directory.resolve("manifest.json");
-        Path signed = directory.resolve("myscoutee-update.json");
+        Path signed = directory.resolve("myscoutee-update-java.json");
         Files.write(source, raw);
         Path server = Path.of("").toAbsolutePath().getParent();
         Path root = server.endsWith("server/app") ? server.getParent().getParent() : server.resolveSibling("myscoutee-backend");
@@ -74,16 +77,19 @@ class OperatorUpdateReleaseServiceTest {
         String output = new String(signing.getInputStream().readAllBytes());
         assertThat(signing.waitFor()).as(output).isZero();
         byte[] envelope = Files.readAllBytes(signed);
-        byte[] list = mapper.writeValueAsBytes(new Object[]{Map.of("tag_name", "v1.2.3", "draft", false, "prerelease", false,
-                "assets", new Object[]{Map.of("name", "myscoutee_1.2.3_amd64.deb", "size", 123, "browser_download_url", url),
-                    Map.of("name", "myscoutee-update.json", "browser_download_url", metadataUrl)})});
+        byte[] list = mapper.writeValueAsBytes(new Object[]{Map.of("tag_name", "v1.6.1", "draft", false, "prerelease", false,
+                "assets", new Object[]{
+                    Map.of("name", "myscoutee-update-go.json", "browser_download_url", prefix + "myscoutee-update-go.json"),
+                    Map.of("name", deb, "size", 123, "browser_download_url", url),
+                    Map.of("name", "myscoutee-update-java.json", "browser_download_url", metadataUrl)})});
         HttpClient client = mock(HttpClient.class);
         when(client.send(any(), any(HttpResponse.BodyHandler.class))).thenAnswer(invocation -> {
             java.net.http.HttpRequest request = invocation.getArgument(0);
             HttpResponse<java.io.InputStream> response = mock(HttpResponse.class);
             when(response.statusCode()).thenReturn(200);
-            when(response.body()).thenReturn(new ByteArrayInputStream(
-                    request.uri().getPath().startsWith("/repos/") ? list : envelope));
+            boolean catalog = request.uri().getPath().startsWith("/repos/");
+            if (!catalog) assertThat(request.uri().toString()).isEqualTo(metadataUrl);
+            when(response.body()).thenReturn(new ByteArrayInputStream(catalog ? list : envelope));
             return response;
         });
         var service = new OperatorUpdateReleaseService(properties, mapper, client);

@@ -170,6 +170,22 @@ class FeedbackServiceTest {
     }
 
     @Test
+    void ordinaryEventRejectsAnUndisplayedTargetBeforeSaving() {
+        when(selectedProfile.resolveSelectedUserId("viewer")).thenReturn("viewer");
+        when(homeUserProfileService.resolveFeedbackSession("viewer")).thenReturn(
+                com.raxim.myscoutee.domain.accounts.dto.FeedbackSessionDto.from(feedbackUser("viewer")));
+        when(accessControlService.canCurrentActorSubmitFeedback("viewer", "event-1")).thenReturn(true);
+        when(activityEventsRepository.findBySourceId("event-1")).thenReturn(List.of(finishedFeedbackEvent("Manual")));
+        when(usersRepository.findByUserIdIn(anyCollection())).thenReturn(List.of(
+                feedbackUser("viewer"), feedbackUser("host"), feedbackUser("outsider")));
+        assertThatThrownBy(() -> service.submit(new FeedbackSubmitRequestDto("viewer",
+                new FeedbackDetailDto("event-1", "Finished Event", "", "", List.of(attendeeFeedback("unrelated"))))))
+                .hasMessageContaining("Invalid feedback target");
+        verifyNoInteractions(feedbackAnswersRepository, feedbackStatesRepository,
+                userActivityCountersService, affinityRecomputeTaskService, notificationOutboxService);
+    }
+
+    @Test
     void mingleRejectsSubmittedFeedbackForAnotherTableBeforeSaving() {
         when(selectedProfile.resolveSelectedUserId("viewer")).thenReturn("viewer");
         when(homeUserProfileService.resolveFeedbackSession("viewer")).thenReturn(com.raxim.myscoutee.domain.accounts.dto.FeedbackSessionDto.from(feedbackUser("viewer")));

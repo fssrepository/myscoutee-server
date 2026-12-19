@@ -306,11 +306,15 @@ class IdeaPostsServiceTest {
 
     @Test
     void savePostRemovesManagedImageReferencesThenDeletesTheStoredSet() {
-        String imageUrl = "/api/media/public?key=images%2Fadmin%2Fimage%2Fupload-1%2Flarge.webp";
-        String retainedImageUrl = "/api/media/public?key=images%2Fadmin%2Fimage%2Fupload-2%2Flarge.webp";
+        String imageUrl = "/api/media/public?key=public%2Fdemo%2Fimages%2Fadmin%2Fimage%2Fupload-1%2Flarge.webp";
+        String retainedImageUrl = imageUrl.replace("upload-1", "upload-2");
         IdeaPost existing = post("article-a", "en", "2026-07-20T10:00:00Z");
         existing.setImageUrl(imageUrl);
-        existing.setImageUrls(List.of(imageUrl, retainedImageUrl));
+        String foreign = imageUrl.replace("admin", "other");
+        String abandoned = imageUrl.replace("upload-1", "upload-3");
+        String privateImage = imageUrl.replace("public%2Fdemo%2Fimages", "private%2Fimages");
+        String retainedSize = retainedImageUrl.replace("large", "small");
+        existing.setImageUrls(List.of(imageUrl, retainedImageUrl, foreign));
         existing.setContentHtml(
                 "<figure><img src=\"" + imageUrl + "\" alt=\"Removed\"></figure>"
                         + "<img alt=\"Already broken\">"
@@ -322,7 +326,7 @@ class IdeaPostsServiceTest {
                 "article-a",
                 existing.getContentHtml(),
                 List.of(retainedImageUrl),
-                List.of(imageUrl)));
+                List.of(imageUrl, abandoned, foreign, retainedSize, privateImage)));
 
         assertThat(result.imageUrls()).containsExactly(retainedImageUrl);
         assertThat(result.contentHtml())
@@ -331,6 +335,10 @@ class IdeaPostsServiceTest {
         var ordered = inOrder(ideaPostsRepository, mediaStorageService);
         ordered.verify(ideaPostsRepository).save(existing);
         ordered.verify(mediaStorageService).deletePublicObjectOrThrow(imageUrl);
+        ordered.verify(mediaStorageService).deletePublicObjectOrThrow(abandoned);
+        verify(mediaStorageService, never()).deletePublicObjectOrThrow(privateImage);
+        verify(mediaStorageService, never()).deletePublicObjectOrThrow(foreign);
+        verify(mediaStorageService, never()).deletePublicObjectOrThrow(retainedSize);
         verify(mediaStorageService, never()).deletePublicObjectOrThrow(retainedImageUrl);
     }
 

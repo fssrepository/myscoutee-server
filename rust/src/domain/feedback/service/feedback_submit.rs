@@ -1,7 +1,7 @@
 use super::{
     feedback::{feedback_event, prepare_transition, state_for_write},
     feedback_counter_work::text,
-    feedback_detail::{cards_by_event, mingle},
+    feedback_detail::cards_by_event,
     feedback_eligibility::{feedback_bucket, save_state},
 };
 use crate::domain::{
@@ -88,10 +88,8 @@ pub async fn submit(
         .remove(id)
         .unwrap_or_default();
     let mut by_id = HashMap::new();
-    let mut targets = HashSet::new();
     for card in &allowed {
         by_id.insert(card["id"].as_str().unwrap_or_default(), card);
-        targets.insert(card["targetUserId"].as_str().unwrap_or_default());
     }
     let stamp = match trimmed(&req.feedback.submitted_at_iso) {
         "" => iso(now),
@@ -103,14 +101,9 @@ pub async fn submit(
     for card in req.feedback.cards.iter().flatten() {
         let key = trimmed(&card.id);
         let target = trimmed(&card.target_user_id);
-        if mingle(&event) {
-            let valid = by_id.get(key).ok_or(BAD)?;
-            if valid["kind"].as_str() != card.kind.as_deref() || valid["targetUserId"] != target {
-                return Err(BAD);
-            }
-        }
-        if key.is_empty() {
-            continue;
+        let valid = by_id.get(key).ok_or(BAD)?;
+        if valid["kind"].as_str() != card.kind.as_deref() || valid["targetUserId"] != target {
+            return Err(BAD);
         }
         let kind = trimmed(&card.kind);
         let comment = if kind == "event" {
@@ -161,7 +154,7 @@ pub async fn submit(
     let recipients: Vec<String> = changed
         .iter()
         .copied()
-        .filter(|uid| *uid != user && targets.contains(uid))
+        .filter(|uid| *uid != user)
         .map(str::to_owned)
         .collect();
     if feedback_bucket(previous) != "feedbacked" && !recipients.is_empty() {

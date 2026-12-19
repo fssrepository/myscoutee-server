@@ -84,7 +84,7 @@ async fn tournament_event(db: &Database, id: &str) -> DbResult<Document> {
     Ok(event)
 }
 
-fn tournament_stage<'a>(event: &'a Document, id: &str) -> Option<&'a Document> {
+pub(super) fn tournament_stage<'a>(event: &'a Document, id: &str) -> Option<&'a Document> {
     event
         .get_array("subEvents")
         .into_iter()

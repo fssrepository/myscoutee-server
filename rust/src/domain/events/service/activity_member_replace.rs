@@ -9,7 +9,7 @@ use super::{
     event_vip_invitation::issue,
 };
 use crate::domain::{
-    access::security::member_policy_facts::{can_apply_event_member_action, can_manage_members},
+    access::security::member_policy_facts::can_apply_event_member_action,
     events::dto::activity_members_dtos::MembersReplaceRequest,
 };
 use axum::http::StatusCode;
@@ -36,7 +36,7 @@ pub struct MemberReplacement {
     managers: HashSet<String>,
 }
 
-fn manager_role(role: &str) -> bool {
+pub(super) fn manager_role(role: &str) -> bool {
     matches!(role, "Admin" | "Manager")
 }
 
@@ -225,17 +225,50 @@ impl MemberReplacement {
         true
     }
 
-    fn parent(&self) -> &str {
-        let id = if self.event_id.is_empty() && self.kind == "subEvent" {
-            self.id
-                .rsplit_once(':')
-                .filter(|(_, s)| !s.is_empty())
-                .map(|(root, _)| root)
-                .unwrap_or_default()
-        } else {
-            &self.event_id
+    pub(super) fn managed_runtime<'a>(
+        kind: &str,
+        id: &'a str,
+        event: &str,
+        sub: &str,
+    ) -> Option<&'a str> {
+        let (runtime, stage) = match kind {
+            "subEvent" => id.rsplit_once(':')?,
+            "group" if !event.is_empty() => {
+                let scope = super::event_participation_tree::group_counter_scope(id);
+                if id.contains(":group:") {
+                    let (runtime, stage) = scope?;
+                    if id.ends_with(":group:") {
+                        return None;
+                    }
+                    // Generated group IDs include the stage again.
+                    let root = runtime
+                        .rsplit_once(':')
+                        .filter(|(_, suffix)| *suffix == stage)
+                        .map_or(runtime, |(root, _)| root);
+                    (root, stage)
+                } else if let Some(scope) = scope {
+                    scope
+                } else {
+                    // Older groups use <event>:<stage>:<groupId>.
+                    let (owner, group) = id.rsplit_once(':')?;
+                    if group.is_empty() {
+                        return None;
+                    }
+                    owner.rsplit_once(':')?
+                }
+            }
+            _ => return None,
         };
-        authorization_event_id(id, "")
+        if runtime.is_empty()
+            || stage.is_empty()
+            || (!sub.is_empty() && stage != sub)
+            || (!event.is_empty()
+                && event != runtime
+                && event != authorization_event_id(runtime, ""))
+        {
+            return None;
+        }
+        Some(runtime)
     }
 
     pub async fn prepare(
@@ -318,15 +351,14 @@ impl MemberReplacement {
         } else if kind == "subEvent" && !p.event_id.is_empty() {
             p.source = member_event(db, &p.event_id, true).await.map_err(storage)?;
         }
-        let parent = p.parent();
         if !p.can_manage
-            && !parent.is_empty()
-            && kind != "asset"
-            && id.starts_with(&format!("{parent}:"))
+            && let Some(runtime) = Self::managed_runtime(kind, id, &p.event_id, &p.sub_event_id)
         {
-            p.can_manage = can_manage_members(db, "event", parent, actor, workspace)
-                .await
-                .map_err(storage)?;
+            let slot = (kind == "subEvent" && p.event_id == runtime).then_some(&p.source);
+            p.can_manage = super::managed_member_actions::can_manage_runtime(
+                db, runtime, actor, workspace, slot,
+            )
+            .await?;
         }
         if !p.valid_managed() {
             return Err(StatusCode::FORBIDDEN);
@@ -620,4 +652,30 @@ impl MemberReplacement {
             messages,
         })
     }
+}
+
+#[test]
+fn management_matches_the_whole_runtime_and_stage() {
+    let runtime = MemberReplacement::managed_runtime;
+    let generated = super::activities_event_leaderboard::group_owner(
+        "import:42:slot:am",
+        "stage",
+        "stage:group:1",
+    );
+    assert_eq!(
+        runtime("group", &generated, "import:42:slot:am", "stage"),
+        Some("import:42:slot:am")
+    );
+    let group = "import:42:slot:am:stage:group:1";
+    assert_eq!(
+        runtime("group", group, "import:42", "stage"),
+        Some("import:42:slot:am")
+    );
+    assert_eq!(runtime("group", group, "import:42:slot:pm", "stage"), None);
+    assert_eq!(runtime("group", group, "import:42", "other"), None);
+    assert_eq!(
+        runtime("subEvent", "import:42:other:stage", "import:42", "stage"),
+        None
+    );
+    assert_eq!(runtime("asset", "asset-1", "import:42", ""), None);
 }

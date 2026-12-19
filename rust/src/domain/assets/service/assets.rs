@@ -237,7 +237,10 @@ impl AssetAudience {
                     note: text(r, "note").to_owned(),
                     request_kind: request_kind(text(r, "requestKind")).to_owned(),
                     requested_at_iso: optional(text(r, "requestedAtIso")).map(str::to_owned),
-                    booking: r.get_document("booking").ok().map(request_booking),
+                    booking: r
+                        .get_document("booking")
+                        .ok()
+                        .map(|b| request_booking_fields(b, !viewer.is_empty() && viewer == uid)),
                     menu_actions: actions,
                 }
             })
@@ -329,6 +332,10 @@ pub(super) fn asset_number(b: &Document, key: &str) -> Option<f64> {
 }
 
 pub(super) fn request_booking(b: &Document) -> shared::AssetRequestBooking {
+    request_booking_fields(b, true)
+}
+
+fn request_booking_fields(b: &Document, include_private: bool) -> shared::AssetRequestBooking {
     let field = |k| optional(text(b, k)).map(str::to_owned);
     shared::AssetRequestBooking {
         event_id: field("eventId"),
@@ -345,8 +352,16 @@ pub(super) fn request_booking(b: &Document) -> shared::AssetRequestBooking {
         total_amount: booking_amount(b, "totalAmount"),
         previous_total_amount: booking_amount(b, "previousTotalAmount"),
         currency: field("currency"),
-        accepted_policy_ids: normalized_strings(b, "acceptedPolicyIds"),
-        payment_session_id: field("paymentSessionId"),
+        accepted_policy_ids: if include_private {
+            normalized_strings(b, "acceptedPolicyIds")
+        } else {
+            Vec::new()
+        },
+        payment_session_id: if include_private {
+            field("paymentSessionId")
+        } else {
+            None
+        },
         inventory_applied: (b.get_bool("inventoryApplied") == Ok(true)).then_some(true),
     }
 }

@@ -74,24 +74,17 @@ func Submit(ctx context.Context, db *mongo.Database, profile bson.M, req Feedbac
 		return nil, 503
 	}
 	byID := map[string]bson.M{}
-	targets := map[string]bool{}
 	for _, card := range cards[id] {
 		byID[text(card, "id")] = card
-		targets[text(card, "targetUserId")] = true
 	}
 	stamp := cmp.Or(strings.TrimSpace(req.Feedback.SubmittedAt), util.ISO(now))
 	changed := []string{}
 	answers := []bson.M{}
 	for _, card := range req.Feedback.Cards {
 		key, target := strings.TrimSpace(card.ID), strings.TrimSpace(card.TargetID)
-		if mingle(event) {
-			valid := byID[key]
-			if valid == nil || valid["kind"] != card.Kind || text(valid, "targetUserId") != target {
-				return nil, 400
-			}
-		}
-		if key == "" {
-			continue
+		valid := byID[key]
+		if valid == nil || valid["kind"] != card.Kind || text(valid, "targetUserId") != target {
+			return nil, 400
 		}
 		kind, comment := strings.TrimSpace(card.Kind), ""
 		if kind == "event" {
@@ -119,7 +112,7 @@ func Submit(ctx context.Context, db *mongo.Database, profile bson.M, req Feedbac
 	recipients := []string{}
 	if feedbackBucket(state) != "feedbacked" {
 		for _, uid := range changed {
-			if uid != user && targets[uid] {
+			if uid != user {
 				recipients = append(recipients, uid)
 			}
 		}

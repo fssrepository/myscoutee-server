@@ -236,7 +236,7 @@ async fn trash_participation(
     Ok(true)
 }
 
-fn group_counter_scope(id: &str) -> Option<(&str, &str)> {
+pub(super) fn group_counter_scope(id: &str) -> Option<(&str, &str)> {
     if let Some(i) = id.find(":mingle-round-").filter(|i| *i > 0)
         && let Some((sub, _)) = id[i + 1..].split_once(":table:")
     {

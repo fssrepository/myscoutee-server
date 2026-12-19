@@ -65,11 +65,13 @@ async fn summaries(a: Authenticated, body: Body<SummariesRequest>) -> Response {
             }
             rows.push(groups::summary(&a.db, user.as_ref().unwrap(), &o.id).await?);
         } else {
-            rows.push(
-                activities_members::summary(&a.db, &o)
-                    .await
-                    .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?,
-            );
+            let viewer = a.principal.user.as_ref().ok_or(StatusCode::UNAUTHORIZED)?;
+            if let Some(summary) = activities_members::summary(&a.db, viewer, &o)
+                .await
+                .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?
+            {
+                rows.push(summary);
+            }
         }
     }
     Ok(Json(json!(rows)))
@@ -228,8 +230,11 @@ async fn action(
     body: Body<MemberActionRequest>,
 ) -> Response {
     let req = body.map_err(|_| StatusCode::BAD_REQUEST)?.0;
-    if req.owner.kind.trim() == "event" {
-        return event_action(&a, req, &login, state).await;
+    if matches!(
+        req.owner.kind.trim(),
+        "event" | "group" | "subEvent" | "asset"
+    ) {
+        return owner_action(&a, req, &login, state).await;
     }
     if req.owner.kind != "community" || req.owner.id.is_empty() {
         return Err(StatusCode::BAD_REQUEST);
@@ -247,7 +252,7 @@ async fn action(
     .map(Json)
 }
 
-async fn event_action(
+async fn owner_action(
     a: &Authenticated,
     req: MemberActionRequest,
     login: &AccountLogin,
@@ -266,7 +271,21 @@ async fn event_action(
     let actor = user.get_str("userId").unwrap_or_default();
     let id = req.owner.id.trim();
     let target = req.target_user_id.trim();
-    let result = if req.action.trim() == "remove" {
+    let kind = req.owner.kind.trim();
+    let result = if kind != "event" {
+        let (result, owner) = crate::domain::events::service::managed_member_actions::apply(
+            &a.db,
+            user,
+            &req,
+            &login.roles(a.demo).outbox,
+        )
+        .await?;
+        if let Some(owner) = owner {
+            super::activity_member_replace::record_asset_requests(&a.redis, a.demo, id, &owner)
+                .await;
+        }
+        result
+    } else if req.action.trim() == "remove" {
         apply_event_removal(
             &login.roles(a.demo).outbox,
             &a.redis,
@@ -364,7 +383,7 @@ async fn event_action(
                 None,
                 AdminTelemetryEvent {
                     event_key: key.into(),
-                    domain: "event".into(),
+                    domain: kind.into(),
                     entity_id: id.into(),
                     actor_user_id: actor.into(),
                     amount: Some(1),
@@ -377,16 +396,18 @@ async fn event_action(
             )
             .await;
         }
-        event_members_changed(&a.db, id, "system")
-            .await
-            .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
-        refresh_event_source_counters(&a.db, id).await?;
+        if kind == "event" {
+            event_members_changed(&a.db, id, "system")
+                .await
+                .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+            refresh_event_source_counters(&a.db, id).await?;
+        }
     }
     let q = MembersRequest {
         owner: req.owner,
-        event_id: None,
-        sub_event_id: None,
-        asset_request_id: None,
+        event_id: req.event_id,
+        sub_event_id: req.sub_event_id,
+        asset_request_id: req.asset_request_id,
         known_items: None,
         user_ids: None,
     };

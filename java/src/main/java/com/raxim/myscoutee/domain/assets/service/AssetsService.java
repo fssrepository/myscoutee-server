@@ -3217,9 +3217,8 @@ public class AssetsService implements com.raxim.myscoutee.domain.assets.api.Asse
         Set<String> managerUserIds = acceptedAssetManagerUserIds(asset);
         for (int index = 0; index < requests.size(); index += 1) {
             AssetMemberRequestDto dto = toAssetRequestDto(
-                    asset,
                     requests.get(index),
-                    index,
+                    viewerUserId,
                     resolveAssetRequestMenuActions(asset, requests.get(index), viewerUserId, managerUserIds));
             if (dto != null) {
                 next.add(dto);
@@ -3481,14 +3480,14 @@ public class AssetsService implements com.raxim.myscoutee.domain.assets.api.Asse
     }
 
     private AssetMemberRequestDto toAssetRequestDto(
-            Asset asset,
             AssetRequestRecord request,
-            int index,
+            String viewerUserId,
             List<String> menuActions) {
         if (request == null) {
             return null;
         }
-        AssetRequestBookingDto booking = toRequestBookingDto(request.booking());
+        boolean own = StringUtils.hasText(viewerUserId) && viewerUserId.equals(normalizeId(request.userId()));
+        AssetRequestBookingDto booking = toRequestBookingDto(request.booking(), own);
         String requestedAtIso = safeNullableText(request.requestedAtIso());
         return new AssetMemberRequestDto(
                 normalizeId(request.id()),
@@ -4955,7 +4954,7 @@ public class AssetsService implements com.raxim.myscoutee.domain.assets.api.Asse
         return requests == null ? List.of() : requests;
     }
 
-    private AssetRequestBookingDto toRequestBookingDto(AssetRequestBookingRecord booking) {
+    private AssetRequestBookingDto toRequestBookingDto(AssetRequestBookingRecord booking, boolean own) {
         if (booking == null) {
             return null;
         }
@@ -4975,8 +4974,8 @@ public class AssetsService implements com.raxim.myscoutee.domain.assets.api.Asse
                         ? null
                         : Math.max(0d, booking.previousTotalAmount()),
                 safeNullableText(booking.currency()),
-                normalizeStrings(booking.acceptedPolicyIds()),
-                normalizeId(booking.paymentSessionId()),
+                own ? normalizeStrings(booking.acceptedPolicyIds()) : List.of(),
+                own ? normalizeId(booking.paymentSessionId()) : null,
                 Boolean.TRUE.equals(booking.inventoryApplied()) ? Boolean.TRUE : null);
     }
 

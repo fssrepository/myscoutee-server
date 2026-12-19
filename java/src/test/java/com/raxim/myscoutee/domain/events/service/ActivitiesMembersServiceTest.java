@@ -52,6 +52,7 @@ import com.raxim.myscoutee.domain.accounts.document.Users;
 import com.raxim.myscoutee.domain.events.dto.ActivityMembersDtos.ActivityMemberActionRequestDto;
 import com.raxim.myscoutee.domain.events.dto.ActivityMembersDtos.ActivityMembersInviteRequestDto;
 import com.raxim.myscoutee.domain.events.dto.ActivityMembersDtos.ActivityMembersReplaceRequestDto;
+import com.raxim.myscoutee.domain.events.dto.ActivityMembersDtos.ActivityMembersSummariesRequestDto;
 import com.raxim.myscoutee.domain.accounts.dto.AuthDtos.UserMenuCountersDto;
 import com.raxim.myscoutee.common.dto.SharedDtos.ActivityMemberEntryDto;
 import com.raxim.myscoutee.common.dto.SharedDtos.ActivityMemberOwnerRefDto;
@@ -1479,6 +1480,11 @@ class ActivitiesMembersServiceTest {
                         List.of(),
                         null,
                         null))));
+        var first = pendingAsset.getRequests().getFirst();
+        pendingAsset.setRequests(List.of(first,
+                new com.raxim.myscoutee.domain.assets.dto.AssetDetails.AssetRequestRecord(
+                        "request-2", "invitee", "Invited User", "IU", "woman", "pending",
+                        "Awaiting invitation response.", "invite", "2026-09-04T08:00:00Z", first.booking())));
         Asset acceptedAsset = new Asset();
         acceptedAsset.setAssetId("asset-1");
         acceptedAsset.setOwnerUserId("asset-owner");
@@ -1500,7 +1506,9 @@ class ActivitiesMembersServiceTest {
         when(selectedProfile.resolveSelectedUserId(null)).thenReturn("invitee");
         when(assetsService.findAssetByAssetId("asset-1")).thenReturn(Optional.of(pendingAsset));
         when(assetsService.findAssetByAssetIdWithScopedRequests("asset-1", eventId, subEventId, null, null))
-                .thenReturn(Optional.of(pendingAsset), Optional.of(acceptedAsset));
+                .thenReturn(Optional.of(pendingAsset));
+        when(assetsService.findAssetByAssetIdWithScopedRequests("asset-1", eventId, subEventId, null, "request-1"))
+                .thenReturn(Optional.of(acceptedAsset));
         when(assetsService.syncScopedRequestsFromMemberEntries(
                 eq("asset-1"),
                 eq(eventId),
@@ -1516,7 +1524,7 @@ class ActivitiesMembersServiceTest {
                 "accept",
                 null,
                 eventId,
-                subEventId));
+                subEventId, "request-1", "request-1"));
 
         assertThat(result)
                 .filteredOn(entry -> "invitee".equals(entry.userId()))
@@ -1530,7 +1538,9 @@ class ActivitiesMembersServiceTest {
                 eq("asset-1"),
                 eq(eventId),
                 eq(subEventId),
-                argThat(entries -> entries.stream().anyMatch(entry ->
+                argThat(entries -> entries.size() == 2 && entries.stream().anyMatch(entry ->
+                        "request-2".equals(entry.id()) && "pending".equals(entry.status()))
+                        && entries.stream().anyMatch(entry ->
                         "invitee".equals(entry.userId())
                                 && "accepted".equals(entry.status())
                                 && entry.pendingSource() == null
@@ -3913,6 +3923,44 @@ class ActivitiesMembersServiceTest {
         assertThat(service.syncMaterializedSystemEventMembers(new ActivityEvent(), "actor", List.of("member"), List.of()))
                 .isEmpty();
         verifyNoInteractions(activityMembersRepository, activityEventsRepository, activitySubEventResourcesRepository);
+    }
+
+    @Test
+    void summariesSkipInaccessibleOwnersBeforeReadingMemberIds() {
+        when(accessControlService.canCurrentActorViewEventMembers("private")).thenReturn(false);
+        var summaries = service.querySummaries(new ActivityMembersSummariesRequestDto(List.of(
+                new ActivityMemberOwnerRefDto("event", "private"),
+                new ActivityMemberOwnerRefDto("event", "visible"))));
+        assertThat(summaries).singleElement().satisfies(summary -> assertThat(summary.ownerId()).isEqualTo("visible"));
+        verify(activityMembersRepository, never()).findByOwnerTypeAndOwnerId("event", "private");
+    }
+
+    @Test
+    void inheritedManagementChecksTheActualStageAndSlot() {
+        String parent = "import:provider:42";
+        String slot = parent + ":slot:am";
+        String group = slot + ":stage:group:1";
+        when(activityEventsRepository.findBySourceId(parent)).thenReturn(List.of(event(parent, "host", "host")));
+        assertThat(canManage("group", group, slot, "stage")).isTrue();
+        assertThat(canManage("group", slot + ":stage:stage:group:1", slot, "stage")).isTrue();
+        assertThat(canManage("group", "stage:group:1", "stage", "group")).isFalse();
+        assertThat(canManage("subEvent", slot + ":stage", parent, "stage")).isTrue();
+        assertThat(canManage("group", parent + ":stage:g1", parent, "stage")).isTrue();
+        assertThat(canManage("group", parent + ":mingle-round-1:table:7", parent, "mingle-round-1")).isTrue();
+        assertThat(canManage("group", group, parent + ":slot:pm", "stage")).isFalse();
+        assertThat(canManage("group", group, parent, "other")).isFalse();
+        assertThat(canManage("group", parent + ":other:stage:group:1", parent, "stage")).isFalse();
+        assertThat(canManage("subEvent", "unrelated:stage", parent, "stage")).isFalse();
+        assertThat(canManage("asset", "asset-1", parent, null)).isFalse();
+        ActivityEvent unrelated = event(slot, "other", "other");
+        unrelated.setParentEventId("unrelated");
+        when(activityEventsRepository.findBySourceId(slot)).thenReturn(List.of(unrelated));
+        assertThat(canManage("group", group, parent, "stage")).isFalse();
+    }
+
+    private boolean canManage(String type, String id, String event, String stage) {
+        return Boolean.TRUE.equals(org.springframework.test.util.ReflectionTestUtils.invokeMethod(
+                service, "canManageOwnerMembers", type, id, "host", event, stage));
     }
 
     @Test

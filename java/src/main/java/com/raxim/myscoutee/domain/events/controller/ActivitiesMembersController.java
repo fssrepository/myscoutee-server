@@ -56,7 +56,8 @@ public class ActivitiesMembersController {
     public List<ActivityMembersSummaryDto> querySummaries(@RequestBody ActivityMembersSummariesRequestDto request) {
         return request.owners().stream().map(owner -> community(owner.ownerType())
                 ? groups.summary(groups.actor(null), owner.ownerId())
-                : activitiesMembersService.querySummary(owner.ownerType(), owner.ownerId())).toList();
+                : activitiesMembersService.querySummary(owner.ownerType(), owner.ownerId()))
+                .filter(java.util.Objects::nonNull).toList();
     }
 
     @PostMapping("/sync")

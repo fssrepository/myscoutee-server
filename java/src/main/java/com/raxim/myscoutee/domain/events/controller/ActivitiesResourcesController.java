@@ -37,7 +37,8 @@ public class ActivitiesResourcesController {
             @RequestParam("ownerId") String ownerId,
             @RequestParam("subEventId") String subEventId,
             @RequestParam("assetOwnerUserId") String assetOwnerUserId) {
-        return activitiesResourcesService.queryState(ownerId, subEventId, assetOwnerUserId);
+        return activitiesResourcesService.queryState(ownerId, subEventId, assetOwnerUserId,
+                homeUserProfileService.resolveSelectedUserId(null));
     }
 
     @GetMapping("/scope")
@@ -60,7 +61,7 @@ public class ActivitiesResourcesController {
         return activitiesResourcesService.querySupplyContributions(
                 ownerId,
                 subEventId,
-                assetOwnerUserId,
+                homeUserProfileService.resolveSelectedUserId(null),
                 assetId,
                 page,
                 pageSize);

@@ -42,4 +42,8 @@ pub struct MemberActionRequest {
     pub owner: MemberOwner,
     pub target_user_id: String,
     pub action: String,
+    pub event_id: Option<String>,
+    pub sub_event_id: Option<String>,
+    pub asset_request_id: Option<String>,
+    pub target_member_id: Option<String>,
 }

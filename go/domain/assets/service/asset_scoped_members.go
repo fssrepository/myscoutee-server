@@ -160,7 +160,39 @@ func ReplaceScopedAssetMembers(ctx context.Context, db *mongo.Database, id, even
 	if code != 200 {
 		return nil, code
 	}
-	patch, err := memberRequestsPatch(ctx, db, current, requests, profiles[owner], now, actor)
+	return saveScopedAssetRequests(ctx, db, current, requests, profiles[owner], now, actor)
+}
+
+// Apply a single verified action without replacing sibling requests in the same booking.
+func ApplyScopedMember(ctx context.Context, db *mongo.Database, m *events.ManagedMemberAction, next bson.M) (*ScopedAssetChange, int) {
+	rows := assetRequests(m.Asset)
+	key := text(m.Current, "syncKey")
+	owner := text(m.Asset, "ownerUserId")
+	for i, row := range rows {
+		if text(row, "userId") != m.Target || deletedRequest(row) || !events.ScopedAssetRequest(row, m.Event, m.Stage) || cmp.Or(requestID(row), "asset-scope-request:"+m.ID+":"+m.Target) != key {
+			continue
+		}
+		if text(row, "requestKind") == "manual" || owner == m.Target {
+			return nil, 200
+		}
+		profiles, err := requestProfiles(ctx, db, []string{owner, m.Target})
+		if err != nil {
+			return nil, 503
+		}
+		now := text(next, "updatedDate")
+		if removedAssetMember(next) {
+			rows[i] = maps.Clone(row)
+			rows[i]["status"] = "D"
+		} else {
+			rows[i] = scopedRequest(next, row, profiles[m.Target], nil, now)
+		}
+		return saveScopedAssetRequests(ctx, db, m.Asset, rows, profiles[owner], now, m.Actor)
+	}
+	return nil, 409
+}
+
+func saveScopedAssetRequests(ctx context.Context, db *mongo.Database, current bson.M, requests []bson.M, ownerProfile bson.M, now, actor string) (*ScopedAssetChange, int) {
+	patch, err := memberRequestsPatch(ctx, db, current, requests, ownerProfile, now, actor)
 	if err != nil || saveAssetRequests(ctx, db, current, patch) != nil {
 		return nil, 503
 	}

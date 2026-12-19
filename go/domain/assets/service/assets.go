@@ -180,6 +180,10 @@ func assetNumber(b bson.M, key string) *float64 {
 }
 
 func requestBooking(b bson.M) *shared.AssetRequestBooking {
+	return requestBookingFields(b, true)
+}
+
+func requestBookingFields(b bson.M, includePrivate bool) *shared.AssetRequestBooking {
 	if b == nil {
 		return nil
 	}
@@ -188,7 +192,11 @@ func requestBooking(b bson.M) *shared.AssetRequestBooking {
 		EventID: str("eventId"), EventTitle: str("eventTitle"), SubEventID: str("subEventId"), SubEventTitle: str("subEventTitle"),
 		SlotKey: str("slotKey"), SlotLabel: str("slotLabel"), Timeframe: str("timeframe"), StartAtISO: str("startAtIso"), EndAtISO: str("endAtIso"),
 		TotalAmount: bookingAmount(b, "totalAmount"), PreviousTotalAmount: bookingAmount(b, "previousTotalAmount"), Currency: str("currency"),
-		AcceptedPolicyIDs: util.DistinctIDs(accounts.ProfileStrings(b["acceptedPolicyIds"])), PaymentSessionID: str("paymentSessionId"),
+		AcceptedPolicyIDs: []string{},
+	}
+	if includePrivate {
+		result.AcceptedPolicyIDs = util.DistinctIDs(accounts.ProfileStrings(b["acceptedPolicyIds"]))
+		result.PaymentSessionID = str("paymentSessionId")
 	}
 	if b["quantity"] != nil {
 		n := accounts.Count(b["quantity"])
@@ -233,7 +241,7 @@ func (a *assetAudience) requests(asset bson.M, viewer string) []shared.AssetMemb
 			actions = append(actions, "makeManager")
 		}
 		b, _ := r["booking"].(bson.M)
-		result = append(result, shared.AssetMemberRequest{ID: nonblank(requestID(r)), UserID: nonblank(uid), Name: text(r, "name"), Initials: text(r, "initials"), Gender: gender, Status: status, Note: text(r, "note"), RequestKind: requestKind(text(r, "requestKind")), RequestedAtISO: nonblank(text(r, "requestedAtIso")), Booking: requestBooking(b), MenuActions: actions})
+		result = append(result, shared.AssetMemberRequest{ID: nonblank(requestID(r)), UserID: nonblank(uid), Name: text(r, "name"), Initials: text(r, "initials"), Gender: gender, Status: status, Note: text(r, "note"), RequestKind: requestKind(text(r, "requestKind")), RequestedAtISO: nonblank(text(r, "requestedAtIso")), Booking: requestBookingFields(b, viewer != "" && viewer == uid), MenuActions: actions})
 	}
 	return result
 }

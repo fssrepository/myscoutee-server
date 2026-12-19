@@ -11,7 +11,9 @@ use mongodb::{
 };
 use myscoutee_base::{
     common::{iso, mongo_id, parse_exact_instant},
-    domain::media::{S3Store, Storage, managed_image_set_group_key, normalize_image_details},
+    domain::media::{
+        S3Store, Storage, managed_image_set_group_key, normalize_image_details, storage_segment,
+    },
 };
 use serde_json::Value;
 use std::collections::{BTreeMap, HashSet};
@@ -30,6 +32,20 @@ fn images<'a>(primary: Option<&'a str>, urls: impl Iterator<Item = &'a str>) -> 
         .map(str::to_owned)
         .collect()
 }
+fn owns_article_upload(group: &str, owner: &str, demo: bool) -> bool {
+    let path = if demo {
+        group.strip_prefix("public/demo/").unwrap_or_default()
+    } else {
+        group.strip_prefix("private/").unwrap_or(group)
+    };
+    !owner.is_empty()
+        && path
+            .strip_prefix("images/")
+            .and_then(|path| path.strip_prefix(owner))
+            .and_then(|path| path.strip_prefix("/image/"))
+            .is_some_and(|id| !id.is_empty() && !id.contains('/'))
+}
+
 fn removed_images(
     row: &Document,
     urls: &[String],
@@ -226,13 +242,19 @@ impl IdeaPosts<'_> {
         } else {
             c.insert_one(&row).await.map_err(|_| STORAGE)?;
         }
-        if let Some(store) = store {
+        if !removed.is_empty()
+            && let Some(store) = store
+        {
             let storage = Storage {
                 store,
                 demo,
                 operator: true,
             };
-            for reference in removed.values() {
+            let owner = storage_segment(actor);
+            for (group, reference) in &removed {
+                if !owns_article_upload(group, &owner, demo) {
+                    continue;
+                }
                 storage.delete(reference).await.map_err(|_| STORAGE)?;
             }
         }
@@ -269,4 +291,22 @@ impl IdeaPosts<'_> {
             Err(StatusCode::NOT_FOUND)
         }
     }
+}
+
+#[test]
+fn delete_only_editor_uploads_in_current_store() {
+    for (group, demo) in [
+        ("private/images/editor/image/set", false),
+        ("images/editor/image/set", false),
+        ("public/demo/images/editor/image/set", true),
+    ] {
+        assert!(owns_article_upload(group, "editor", demo));
+        assert!(!owns_article_upload(group, "edit", demo));
+        assert!(!owns_article_upload(group, "editor", !demo));
+    }
+    assert!(!owns_article_upload(
+        "public/branding/images/editor/image/set",
+        "editor",
+        false
+    ));
 }

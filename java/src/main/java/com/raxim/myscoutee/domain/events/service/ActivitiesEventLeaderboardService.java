@@ -1559,13 +1559,13 @@ public class ActivitiesEventLeaderboardService {
         return preferred;
     }
 
-    private boolean matchesGroupOwner(String eventId, String ownerId, ActivityEvent parent, ActivityEvent owner) {
+    static boolean matchesGroupOwner(String eventId, String ownerId, ActivityEvent parent, ActivityEvent owner) {
         if (eventId.isEmpty() || eventId.equals(ownerId)) {
             return true;
         }
         // Virtual slots do not have a document until they are materialized.
         return owner == null ? ownerId.startsWith(eventId + ":slot:")
-                : eventId.equals(normalizeId(owner.getParentEventId()))
+                : eventId.equals(Objects.toString(owner.getParentEventId(), "").trim())
                         && Objects.equals(parent.getWorkspaceGroupId(), owner.getWorkspaceGroupId());
     }
 

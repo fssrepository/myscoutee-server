@@ -65,13 +65,15 @@ func summaries(w http.ResponseWriter, r *http.Request, a account.Accounts, p *ac
 			}
 			row, status = groups.MemberSummary(r.Context(), a.DB, actor, o.ID)
 		} else {
-			row, status = service.MemberSummary(r.Context(), a.DB, o)
+			row, status = service.MemberSummary(r.Context(), a.DB, p.User, o)
 		}
 		if status != 200 {
 			w.WriteHeader(status)
 			return
 		}
-		result = append(result, row)
+		if row != nil {
+			result = append(result, row)
+		}
 	}
 	bootstrap.JSON(w, 200, result)
 }
@@ -128,6 +130,36 @@ func members(w http.ResponseWriter, r *http.Request, a account.Accounts, p *acco
 	}
 	if r.URL.Path == path+"/action" && strings.TrimSpace(req.Owner.Kind) == "event" {
 		eventAction(w, r, a, p, client, state, req)
+		return
+	}
+	if r.URL.Path == path+"/action" && (req.Owner.Kind == "asset" || req.Owner.Kind == "subEvent" || req.Owner.Kind == "group") {
+		ctx := r.Context()
+		key, code := service.ApplyManagedAction(ctx, a.DB, p.User, req, func(m *service.ManagedMemberAction, next bson.M) int {
+			if m.Scoped {
+				change, code := assets.ApplyScopedMember(ctx, a.DB, m, next)
+				if code != 200 || change == nil {
+					return code
+				}
+				if change.Notify(ctx, a.DB, m.Event, m.Stage, m.Actor, a.Roles().Outbox) != nil {
+					return 503
+				}
+				owner, _ := change.After["ownerUserId"].(string)
+				recordAssetRequests(ctx, client, a.Demo, m.ID, owner)
+			} else if assets.SyncRequestsFromMembers(ctx, a.DB, m.Asset, []bson.M{next}) != nil {
+				return 503
+			}
+			return 200
+		})
+		if code != 200 {
+			w.WriteHeader(code)
+			return
+		}
+		actor, _ := p.User["userId"].(string)
+		if key != "" {
+			amount := int64(1)
+			telemetry.Record(ctx, client, a.Demo, nil, admin.AdminTelemetryEvent{EventKey: key, Domain: req.Owner.Kind, EntityID: req.Owner.ID, ActorUserID: actor, Amount: &amount, Tags: map[string]string{"targetUserId": req.TargetUserID}})
+		}
+		actionResponse(w, r, a, p, req, actor)
 		return
 	}
 	if req.Owner.Kind != "community" && (r.URL.Path == path || r.URL.Path == path+"/sync") {
@@ -265,6 +297,11 @@ func eventAction(w http.ResponseWriter, r *http.Request, a account.Accounts, p *
 			return
 		}
 	}
+	actionResponse(w, r, a, p, req, actor)
+}
+
+func actionResponse(w http.ResponseWriter, r *http.Request, a account.Accounts, p *account.Principal, req dto.MembersRequest, actor string) {
+	ctx := r.Context()
 	rows, code := service.ActivityRoster(ctx, a.DB, p.User, req, false, false, profiles.GameCard)
 	if code == 403 {
 		rows = []bson.M{}

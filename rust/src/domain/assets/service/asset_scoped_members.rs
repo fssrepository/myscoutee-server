@@ -188,7 +188,67 @@ pub async fn replace_scoped_asset_members(
         .map_err(|_| STORAGE)?;
     let now = iso(OffsetDateTime::now_utc());
     let requests = replace_scoped_requests(&current, event, stage, members, &profiles, &now)?;
-    let patch = member_requests_patch(db, &current, requests, profiles.get(owner), &now, actor)
+    let owner_profile = profiles.get(owner);
+    save_scoped_asset_requests(db, current, requests, owner_profile, &now, actor).await
+}
+
+// Change a single verified booking without replacing the other requests in its stage.
+pub(crate) async fn apply_scoped_member(
+    db: &Database,
+    current: Document,
+    event: &str,
+    stage: &str,
+    actor: &str,
+    next: &Document,
+) -> Result<Option<ScopedAssetChange>, StatusCode> {
+    let owner = text(&current, "ownerUserId");
+    let target = text(next, "userId");
+    let id = text(&current, "assetId");
+    let key = text(next, "syncKey");
+    let mut requests = asset_requests(&current).cloned().collect::<Vec<_>>();
+    let row = requests
+        .iter_mut()
+        .find(|r| {
+            if text(r, "userId") != target
+                || deleted_request(r)
+                || !crate::domain::events::service::activities_resources::scoped_asset_request(
+                    r, event, stage,
+                )
+            {
+                return false;
+            }
+            let request = request_id(r);
+            request == key
+                || request.is_empty() && key == format!("asset-scope-request:{id}:{target}")
+        })
+        .ok_or(StatusCode::CONFLICT)?;
+    if text(row, "requestKind") == "manual" || owner == target {
+        return Ok(None);
+    }
+    let profiles = request_profiles(db, &[owner, target])
+        .await
+        .map_err(|_| STORAGE)?;
+    let now = text(next, "updatedDate");
+    if removed_asset_member(next) {
+        row.insert("status", "D");
+    } else {
+        *row = scoped_request(next, Some(row), profiles.get(target), &Document::new(), now);
+    }
+    let owner_profile = profiles.get(owner);
+    save_scoped_asset_requests(db, current, requests, owner_profile, now, actor)
+        .await
+        .map(Some)
+}
+
+async fn save_scoped_asset_requests(
+    db: &Database,
+    current: Document,
+    requests: Vec<Document>,
+    owner_profile: Option<&Document>,
+    now: &str,
+    actor: &str,
+) -> Result<ScopedAssetChange, StatusCode> {
+    let patch = member_requests_patch(db, &current, requests, owner_profile, now, actor)
         .await
         .map_err(|_| STORAGE)?;
     save_asset_requests(db, &current, patch.clone())

@@ -167,14 +167,45 @@ func (p *MemberReplacement) index() bool {
 	return true
 }
 
-func (p *MemberReplacement) parent() string {
-	id := p.EventID
-	if id == "" && p.Kind == "subEvent" {
-		if i := strings.LastIndex(p.ID, ":"); i > 0 && i < len(p.ID)-1 {
-			id = p.ID[:i]
+func (p *MemberReplacement) managedRuntime() string {
+	var runtime, stage string
+	id := p.ID
+	switch p.Kind {
+	case "subEvent":
+	case "group":
+		if p.EventID == "" {
+			return ""
 		}
+		runtime, stage = groupCounterScope(id)
+		if strings.Contains(id, ":group:") {
+			if runtime == "" || strings.HasSuffix(id, ":group:") {
+				return ""
+			}
+			// Generated group IDs include the stage again.
+			runtime = strings.TrimSuffix(runtime, ":"+stage)
+		} else if runtime == "" {
+			// Older groups use <event>:<stage>:<groupId>.
+			i := strings.LastIndexByte(id, ':')
+			if i <= 0 || i == len(id)-1 {
+				return ""
+			}
+			id = id[:i]
+		}
+	default:
+		return ""
 	}
-	return AuthorizationEventID(id, "")
+	if runtime == "" {
+		i := strings.LastIndexByte(id, ':')
+		if i <= 0 {
+			return ""
+		}
+		runtime, stage = id[:i], id[i+1:]
+	}
+	if stage == "" || p.SubEventID != "" && p.SubEventID != stage ||
+		p.EventID != "" && p.EventID != runtime && p.EventID != AuthorizationEventID(runtime, "") {
+		return ""
+	}
+	return runtime
 }
 
 func PrepareMemberReplacement(ctx context.Context, db *mongo.Database, user bson.M, q dto.MembersReplaceRequest) (*MemberReplacement, int) {
@@ -234,10 +265,16 @@ func PrepareMemberReplacement(ctx context.Context, db *mongo.Database, user bson
 			return nil, 503
 		}
 	}
-	if parent := p.parent(); !p.CanManage && parent != "" && p.Kind != "asset" && strings.HasPrefix(p.ID, parent+":") {
-		p.CanManage, err = access.CanManageMembers(ctx, db, "event", parent, p.Actor, memberText(user, "workspaceGroupId"))
-		if err != nil {
-			return nil, 503
+	if !p.CanManage {
+		if runtime := p.managedRuntime(); runtime != "" {
+			var slot bson.M
+			if p.Kind == "subEvent" && p.EventID == runtime {
+				slot = p.Source
+			}
+			p.CanManage, err = canManageRuntime(ctx, db, runtime, p.Actor, memberText(user, "workspaceGroupId"), slot)
+			if err != nil {
+				return nil, 503
+			}
 		}
 	}
 	if !p.validManaged() {

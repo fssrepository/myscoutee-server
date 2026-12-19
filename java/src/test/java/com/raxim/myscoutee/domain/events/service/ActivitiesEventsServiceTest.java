@@ -489,7 +489,7 @@ class ActivitiesEventsServiceTest {
         verify(activitySubEventResourcesRepository)
                 .findByOwnerIdInAndAssetOwnerUserIdInAndStatusNot(
                         Set.of("event-1"), Set.of("host"), "D");
-        verify(activitiesResourcesService, never()).queryState(anyString(), anyString(), anyString());
+        verify(activitiesResourcesService, never()).queryState(anyString(), anyString(), anyString(), anyString());
         verify(activitiesMembersService, never())
                 .buildBatchOwnerSnapshots(anyString(), anyCollection());
     }

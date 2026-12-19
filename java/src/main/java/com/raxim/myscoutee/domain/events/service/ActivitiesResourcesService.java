@@ -103,28 +103,34 @@ public class ActivitiesResourcesService implements com.raxim.myscoutee.domain.ev
         this.mongoTemplate = mongoTemplate;
     }
 
-    public ActivitySubEventResourceStateDto queryState(String ownerId, String subEventId, String assetOwnerUserId) {
+    public ActivitySubEventResourceStateDto queryState(
+            String ownerId, String subEventId, String assetOwnerUserId, String viewerUserId) {
+        String viewer = normalizeId(viewerUserId);
+        boolean own = StringUtils.hasText(viewer) && viewer.equals(normalizeId(assetOwnerUserId))
+                && StringUtils.hasText(ownerId) && StringUtils.hasText(subEventId);
+        if (!own) requireResourceViewer(ownerId, subEventId, viewer);
         ActivitySubEventResource record = resolveRecord(ownerId, subEventId, assetOwnerUserId);
-        if (record == null) {
-            return null;
+        if (record == null) return null;
+        // A denied assignment can be followed by a read of the caller's empty state.
+        if (own) requireResourceViewer(ownerId, subEventId, viewer);
+        return toStateDto(record, resolveReferencedAssetDetails(record, viewer));
+    }
+
+    private void requireResourceViewer(String ownerId, String subEventId, String viewerUserId) {
+        if (!StringUtils.hasText(ownerId) || !StringUtils.hasText(subEventId) || !StringUtils.hasText(viewerUserId)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Resource scope and viewer are required.");
         }
-        Map<String, AssetDetailDto> referencedAssets = resolveReferencedAssetDetails(record, assetOwnerUserId);
-        return toStateDto(record, referencedAssets);
+        if (!accessControlService.canAssignEventResourcesForSubject(
+                authorizationEventId(ownerId, subEventId), viewerUserId)) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Event membership is required to view resources.");
+        }
     }
 
     public ActivitySubEventResourceScopeDto queryScope(String ownerId, String subEventId, String viewerUserId) {
         String normalizedOwnerId = normalizeId(ownerId);
         String normalizedSubEventId = normalizeId(subEventId);
         String normalizedViewerUserId = normalizeId(viewerUserId);
-        if (!StringUtils.hasText(normalizedOwnerId)
-                || !StringUtils.hasText(normalizedSubEventId)
-                || !StringUtils.hasText(normalizedViewerUserId)) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Resource scope and viewer are required.");
-        }
-        String eventId = authorizationEventId(normalizedOwnerId, normalizedSubEventId);
-        if (!accessControlService.canAssignEventResourcesForSubject(eventId, normalizedViewerUserId)) {
-            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Event membership is required to view resources.");
-        }
+        requireResourceViewer(normalizedOwnerId, normalizedSubEventId, normalizedViewerUserId);
 
         List<ActivitySubEventResourceStateDto> visibleStates = activitySubEventResourcesRepository
                 .findByOwnerIdAndSubEventIdAndStatusNot(normalizedOwnerId, normalizedSubEventId, STATUS_DELETED)
@@ -491,7 +497,7 @@ public class ActivitiesResourcesService implements com.raxim.myscoutee.domain.ev
     public SubEventSupplyContributionPageDto querySupplyContributions(
             String ownerId,
             String subEventId,
-            String assetOwnerUserId,
+            String viewerUserId,
             String assetId,
             Integer page,
             Integer pageSize) {
@@ -501,6 +507,7 @@ public class ActivitiesResourcesService implements com.raxim.myscoutee.domain.ev
         if (!StringUtils.hasText(normalizedAssetId)) {
             return new SubEventSupplyContributionPageDto(List.of(), 0, normalizedPage, normalizedPageSize);
         }
+        requireResourceViewer(ownerId, subEventId, normalizeId(viewerUserId));
         List<SubEventSupplyContributionEntryRecord> entries = activitySubEventResourcesRepository
                 .findByOwnerIdAndSubEventIdAndStatusNot(
                         normalizeId(ownerId),

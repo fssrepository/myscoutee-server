@@ -50,13 +50,16 @@ pub(super) fn priority(m: &Document, source: &Document, managers: &HashSet<Strin
     2
 }
 
-pub async fn summary(db: &Database, owner: &MemberOwner) -> Result<Value> {
+pub async fn summary(db: &Database, user: &Document, owner: &MemberOwner) -> Result<Option<Value>> {
     let (kind, id) = (owner.kind.trim(), owner.id.trim());
     if id.is_empty() || !matches!(kind, "event" | "subEvent" | "group" | "asset") {
-        return Ok(Value::Null);
+        return Ok(None);
+    }
+    if kind == "event" && !member_access(db, user, id, "", "", false).await? {
+        return Ok(None);
     }
     let result = member_snapshot(db, kind, id, false).await?;
-    Ok(json!(result))
+    Ok(Some(json!(result)))
 }
 
 pub(super) fn invitation(m: &Document) -> bool {

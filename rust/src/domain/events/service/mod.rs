@@ -44,6 +44,7 @@ mod event_vip_invitation;
 pub mod event_waitlist;
 pub mod event_watch;
 pub mod event_watch_worker;
+pub mod managed_member_actions;
 pub mod member_directory;
 pub mod mingle_encounter;
 pub(crate) mod scoped_asset_members;

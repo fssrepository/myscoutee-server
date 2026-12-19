@@ -202,6 +202,19 @@ class ActivitiesResourcesServiceTest {
     }
 
     @Test
+    void formerMemberCanCheckForAnEmptyAssignmentButCannotReadSavedDetails() {
+        when(activitySubEventResourcesRepository.findByOwnerIdAndSubEventIdAndAssetOwnerUserIdAndStatusNot(
+                "event-1", "sub-1", "former", "D"))
+                .thenReturn(Optional.empty())
+                .thenReturn(Optional.of(new ActivitySubEventResource()));
+
+        assertThat(service.queryState("event-1", "sub-1", "former", "former")).isNull();
+        assertThatThrownBy(() -> service.queryState("event-1", "sub-1", "former", "former"))
+                .isInstanceOfSatisfying(ResponseStatusException.class, error ->
+                        assertThat(error.getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN));
+    }
+
+    @Test
     void queryStateUsesNaturalAssignmentScopeInsteadOfGeneratedRecordId() {
         ActivitySubEventResource resource = new ActivitySubEventResource();
         resource.setRecordId("legacy-generated-record-id");
@@ -217,13 +230,27 @@ class ActivitiesResourcesServiceTest {
         when(activitySubEventResourcesRepository.findByOwnerIdAndSubEventIdAndAssetOwnerUserIdAndStatusNot(
                 "event-1", "sub-1", "u1", "D")).thenReturn(Optional.of(resource));
 
-        ActivitySubEventResourceStateDto state = service.queryState("event-1", "sub-1", "u1");
+        when(activityMembersRepository.findByOwnerTypeAndOwnerIdAndUserId("event", "event-1", "u2"))
+                .thenReturn(Optional.of(member("event-1", "u2", "accepted")));
+        ActivitySubEventResourceStateDto state = service.queryState("event-1", "sub-1", "u1", "u2");
+        verify(assetsService).queryReferencedAssetDetails("u2", Set.of());
 
         assertThat(state).isNotNull();
         assertThat(state.ownerId()).isEqualTo("event-1");
         assertThat(state.subEventId()).isEqualTo("sub-1");
         assertThat(state.assetOwnerUserId()).isEqualTo("u1");
         assertThat(state.resourceMetricsByType().get("Transport").pending()).isEqualTo(3);
+    }
+
+    @Test
+    void unrelatedProfileCannotReadAnotherOwnersResourcesOrContributions() {
+        assertThatThrownBy(() -> service.queryState("event-1", "sub-1", "owner", "unrelated"))
+                .isInstanceOfSatisfying(ResponseStatusException.class, error ->
+                        assertThat(error.getStatusCode().value()).isEqualTo(403));
+        assertThatThrownBy(() -> service.querySupplyContributions("event-1", "sub-1", "unrelated", "asset", 0, 12))
+                .isInstanceOfSatisfying(ResponseStatusException.class, error ->
+                        assertThat(error.getStatusCode().value()).isEqualTo(403));
+        org.mockito.Mockito.verifyNoInteractions(activitySubEventResourcesRepository);
     }
 
     @Test
@@ -282,6 +309,8 @@ class ActivitiesResourcesServiceTest {
                 "event-1", "sub-1", "D")).thenReturn(List.of(resource));
         when(usersRepository.findByUserIdIn(Set.of("u2"))).thenReturn(List.of(contributor));
 
+        when(activityMembersRepository.findByOwnerTypeAndOwnerIdAndUserId("event", "event-1", "u1"))
+                .thenReturn(Optional.of(member("event-1", "u1", "accepted")));
         var page = service.querySupplyContributions(
                 "event-1", "sub-1", "u1", "shared-supplies", 0, 12);
 

@@ -41,6 +41,17 @@ func ideaImages(primary string, urls []string) []string {
 	}
 	return out
 }
+func ownsArticleUpload(group, owner string, demo bool) bool {
+	namespace := ""
+	if demo {
+		namespace = "public/demo/"
+	} else if strings.HasPrefix(group, "private/") {
+		namespace = "private/"
+	}
+	id, ok := strings.CutPrefix(group, namespace+"images/"+owner+"/image/")
+	return ok && owner != "" && id != "" && !strings.Contains(id, "/")
+}
+
 func removedImages(before bson.M, urls, removed []string) map[string]string {
 	keep := map[string]bool{}
 	for _, url := range urls {
@@ -186,9 +197,15 @@ func (s IdeaPosts) Save(ctx context.Context, q dto.IdeaPostSave, actor string, m
 		return nil, 500
 	}
 	row["_id"] = savedID
-	for _, ref := range deleted {
-		if err := mediaStore.Delete(ctx, ref); err != nil {
-			return nil, 500
+	if len(deleted) > 0 {
+		owner := media.StorageSegment(actor)
+		for group, ref := range deleted {
+			if !ownsArticleUpload(group, owner, mediaStore.Demo) {
+				continue
+			}
+			if err := mediaStore.Delete(ctx, ref); err != nil {
+				return nil, 500
+			}
 		}
 	}
 	return mapper.IdeaPost(row, s.Languages), 200

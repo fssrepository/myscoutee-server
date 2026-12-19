@@ -54,10 +54,19 @@ func memberPriority(m, resource bson.M, managers map[string]bool) int {
 	return 2
 }
 
-func MemberSummary(ctx context.Context, db *mongo.Database, owner dto.MemberOwner) (bson.M, int) {
+func MemberSummary(ctx context.Context, db *mongo.Database, user bson.M, owner dto.MemberOwner) (bson.M, int) {
 	kind, id := strings.TrimSpace(owner.Kind), strings.TrimSpace(owner.ID)
 	if id == "" || !slices.Contains([]string{"event", "subEvent", "group", "asset"}, kind) {
 		return nil, 200
+	}
+	if kind == "event" {
+		allowed, err := memberAccess(ctx, db, user, id, "", "", false)
+		if err != nil {
+			return nil, 503
+		}
+		if !allowed {
+			return nil, 200
+		}
 	}
 	result, err := memberSnapshot(ctx, db, kind, id, false)
 	if err != nil {

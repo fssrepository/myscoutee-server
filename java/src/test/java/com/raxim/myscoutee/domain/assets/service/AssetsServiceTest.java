@@ -1601,6 +1601,21 @@ class AssetsServiceTest {
     }
 
     @Test
+    void onlyTheBookingUserSeesTheirPaymentAndPolicyIds() {
+        AssetsService service = assetReadService(mock(AssetsRepository.class), mock(UsersRepository.class),
+                mock(FriendshipFacts.class), mock(MongoTemplate.class), mock(AccessControlService.class));
+        var request = scopedBorrowRequest("one", "u2", "accepted", 300d, 500d, "pay1");
+        AssetMemberRequestDto other = org.springframework.test.util.ReflectionTestUtils.invokeMethod(
+                service, "toAssetRequestDto", request, "u1", List.of());
+        AssetMemberRequestDto own = org.springframework.test.util.ReflectionTestUtils.invokeMethod(
+                service, "toAssetRequestDto", request, "u2", List.of());
+        assertThat(other.booking().paymentSessionId()).isNull();
+        assertThat(other.booking().acceptedPolicyIds()).isEmpty();
+        assertThat(own.booking().paymentSessionId()).isEqualTo("pay1");
+        assertThat(own.booking().acceptedPolicyIds()).isEqualTo(request.booking().acceptedPolicyIds());
+    }
+
+    @Test
     void newScopedMembersOnlyInheritTheSharedBookingWindow() {
         AssetsRepository assets = mock(AssetsRepository.class);
         Asset current = asset();

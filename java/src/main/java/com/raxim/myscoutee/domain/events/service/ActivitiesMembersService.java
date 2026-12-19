@@ -350,14 +350,6 @@ public class ActivitiesMembersService implements com.raxim.myscoutee.domain.even
             String assetId,
             String eventId,
             String subEventId,
-            Boolean pendingOnly) {
-        return loadScopedAssetDocuments(assetId, eventId, subEventId, pendingOnly, null);
-    }
-
-    private List<ActivityMember> loadScopedAssetDocuments(
-            String assetId,
-            String eventId,
-            String subEventId,
             Boolean pendingOnly,
             String assetRequestId) {
         Asset asset = assetsService.findAssetByAssetIdWithScopedRequests(
@@ -534,12 +526,6 @@ public class ActivitiesMembersService implements com.raxim.myscoutee.domain.even
 
         List<ActivityMembersSummaryDto> summaries = new ArrayList<>();
         for (ActivityMemberOwnerRefDto owner : request.owners()) {
-            String ownerType = normalizeOwnerType(owner == null ? null : owner.ownerType());
-            String ownerId = normalizeId(owner == null ? null : owner.ownerId());
-            if (OWNER_TYPE_EVENT.equals(ownerType)
-                    && !accessControlService.canCurrentActorViewEventMembers(ownerId)) {
-                continue;
-            }
             ActivityMembersSummaryDto summary = querySummary(owner == null ? null : owner.ownerType(), owner == null ? null : owner.ownerId());
             if (summary != null) {
                 summaries.add(summary);
@@ -549,6 +535,10 @@ public class ActivitiesMembersService implements com.raxim.myscoutee.domain.even
     }
 
     public ActivityMembersSummaryDto querySummary(String ownerType, String ownerId) {
+        if (OWNER_TYPE_EVENT.equals(normalizeOwnerType(ownerType))
+                && !canViewEventOwnerMembers(normalizeId(ownerId), null, null)) {
+            return null;
+        }
         OwnerMembersSnapshot snapshot = queryOwnerSnapshot(ownerType, ownerId);
         return snapshot == null ? null : snapshot.toSummaryDto();
     }
@@ -1093,6 +1083,7 @@ public class ActivitiesMembersService implements com.raxim.myscoutee.domain.even
                     ownerId,
                     actorUserId,
                     scopedEventId,
+                    scopedSubEventId,
                     requestedByUserId,
                     existingByUserId);
         }
@@ -1250,11 +1241,13 @@ public class ActivitiesMembersService implements com.raxim.myscoutee.domain.even
             }
         }
         List<ActivityMember> existing = scopedAssetAction
-                ? loadScopedAssetDocuments(ownerId, scopedEventId, scopedSubEventId, false)
+                ? loadScopedAssetDocuments(ownerId, scopedEventId, scopedSubEventId, false, null)
                 : loadOwnerDocuments(ownerType, ownerId);
         ActivityMember current = existing.stream()
                 .filter(Objects::nonNull)
                 .filter(member -> targetUserId.equals(normalizeId(member.getUserId())))
+                .filter(member -> !scopedAssetAction || !StringUtils.hasText(request.assetRequestId())
+                        || normalizeId(request.assetRequestId()).equals(normalizeId(member.getSyncKey())))
                 .filter(member -> !scopedAssetAction
                         || !StringUtils.hasText(targetMemberId)
                         || targetMemberId.equals(firstNonBlank(
@@ -1274,11 +1267,9 @@ public class ActivitiesMembersService implements com.raxim.myscoutee.domain.even
             return queryMembers(ownerType, ownerId, false, scopedEventId, scopedSubEventId, request.assetRequestId());
         }
         String currentRole = resolveStoredRole(current, ownerType, ownerId);
-        boolean actorCanManageOwner = canManageOwnerMembers(
-                ownerType,
-                ownerId,
-                actorUserId,
-                scopedEventId);
+        // Only a member selected from the scoped booking may inherit its event permissions.
+        boolean actorCanManageOwner = (scopedAssetAction && isRuntimeEventAdmin(scopedEventId, actorUserId))
+                || canManageOwnerMembers(ownerType, ownerId, actorUserId, scopedEventId, scopedSubEventId);
         boolean organizerParticipationAllowed = organizerParticipationAction
                 && actorUserId.equals(targetUserId)
                 && (STATUS_ACCEPTED.equals(normalizeStatus(current.getStatus()))
@@ -1455,7 +1446,8 @@ public class ActivitiesMembersService implements com.raxim.myscoutee.domain.even
                     ownerType,
                     ownerId,
                     current.getInvitedByUserId(),
-                    scopedEventId);
+                    scopedEventId,
+                    scopedSubEventId);
         if (ACTION_ACCEPT.equals(action)) {
             if (!STATUS_PENDING.equals(currentStatus)
                     || (!acceptingOwnManagedInvitation && !isAdminApprovalMembership(current))) {
@@ -1519,7 +1511,7 @@ public class ActivitiesMembersService implements com.raxim.myscoutee.domain.even
                     scopedSubEventId,
                     actorUserId,
                     targetUserId,
-                    targetMemberId,
+                    firstNonBlank(targetMemberId, normalizeId(current.getSyncKey())),
                     existing,
                     next);
             if (ACTION_REMOVE.equals(action)) {
@@ -3483,6 +3475,7 @@ public class ActivitiesMembersService implements com.raxim.myscoutee.domain.even
             String ownerId,
             String actorUserId,
             String eventId,
+            String subEventId,
             Map<String, ActivityMemberEntryDto> requestedByUserId,
             Map<String, ActivityMember> existingByUserId) {
         String normalizedActorUserId = normalizeId(actorUserId);
@@ -3490,7 +3483,8 @@ public class ActivitiesMembersService implements com.raxim.myscoutee.domain.even
                 ownerType,
                 ownerId,
                 normalizedActorUserId,
-                eventId);
+                eventId,
+                subEventId);
         boolean actorIsAcceptedMember = existingByUserId != null
                 && existingByUserId.values().stream()
                     .filter(Objects::nonNull)
@@ -4994,7 +4988,10 @@ public class ActivitiesMembersService implements com.raxim.myscoutee.domain.even
         if (!StringUtils.hasText(normalizedUserId)) {
             return false;
         }
-        ActivityEvent event = findPreferredEventRecord(eventId);
+        return isEventAdminUser(eventId, normalizedUserId, findPreferredEventRecord(eventId));
+    }
+
+    private boolean isEventAdminUser(String eventId, String normalizedUserId, ActivityEvent event) {
         if (resolveEventAdminUserIds(event).contains(normalizedUserId)) {
             return true;
         }
@@ -5005,14 +5002,15 @@ public class ActivitiesMembersService implements com.raxim.myscoutee.domain.even
     }
 
     private boolean canManageOwnerMembers(String ownerType, String ownerId, String actorUserId) {
-        return canManageOwnerMembers(ownerType, ownerId, actorUserId, null);
+        return canManageOwnerMembers(ownerType, ownerId, actorUserId, null, null);
     }
 
     private boolean canManageOwnerMembers(
             String ownerType,
             String ownerId,
             String actorUserId,
-            String eventId) {
+            String eventId,
+            String subEventId) {
         String normalizedOwnerType = normalizeOwnerType(ownerType);
         String normalizedOwnerId = normalizeId(ownerId);
         String normalizedActorUserId = normalizeId(actorUserId);
@@ -5021,13 +5019,8 @@ public class ActivitiesMembersService implements com.raxim.myscoutee.domain.even
                 || !StringUtils.hasText(normalizedActorUserId)) {
             return false;
         }
-        String normalizedEventId = resolveManagedOwnerEventId(
-                normalizedOwnerType,
-                normalizedOwnerId,
-                eventId);
-        if (!OWNER_TYPE_EVENT.equals(normalizedOwnerType)
-                && StringUtils.hasText(normalizedEventId)
-                && isEventAdminUser(normalizedEventId, normalizedActorUserId)) {
+        String runtimeId = managedRuntimeEventId(normalizedOwnerType, normalizedOwnerId, eventId, subEventId);
+        if (!runtimeId.isEmpty() && isRuntimeEventAdmin(runtimeId, normalizedActorUserId)) {
             return true;
         }
         if (OWNER_TYPE_EVENT.equals(normalizedOwnerType)) {
@@ -5053,20 +5046,45 @@ public class ActivitiesMembersService implements com.raxim.myscoutee.domain.even
                 .anyMatch(MANAGER_ROLES::contains);
     }
 
-    private String resolveManagedOwnerEventId(
-            String ownerType,
-            String ownerId,
-            String eventId) {
-        String normalizedEventId = normalizeId(eventId);
-        if (StringUtils.hasText(normalizedEventId)) {
-            int slotMarker = normalizedEventId.indexOf(":slot:");
-            return slotMarker > 0 ? normalizedEventId.substring(0, slotMarker) : normalizedEventId;
-        }
-        if (!OWNER_TYPE_SUB_EVENT.equals(normalizeOwnerType(ownerType))) {
+    private String managedRuntimeEventId(String ownerType, String ownerId, String eventId, String subEventId) {
+        SubEventCounterScope scope;
+        if (OWNER_TYPE_SUB_EVENT.equals(ownerType)) {
+            scope = subEventRuntimeScope(ownerId);
+        } else if (OWNER_TYPE_GROUP.equals(ownerType) && StringUtils.hasText(eventId)) {
+            scope = groupCounterScope(ownerId);
+            if (ownerId.contains(":group:")) {
+                if (scope == null || ownerId.endsWith(":group:")) return "";
+                // Generated group IDs include the stage again, e.g. event:stage:stage:group:1.
+                String suffix = ":" + scope.subEventId();
+                if (scope.eventId().endsWith(suffix)) {
+                    scope = new SubEventCounterScope(
+                            scope.eventId().substring(0, scope.eventId().length() - suffix.length()), scope.subEventId());
+                }
+            } else if (scope == null) {
+                // Older groups use <event>:<stage>:<groupId>.
+                int suffix = ownerId.lastIndexOf(':');
+                scope = suffix > 0 && suffix < ownerId.length() - 1
+                        ? subEventRuntimeScope(ownerId.substring(0, suffix)) : null;
+            }
+        } else {
             return "";
         }
-        SubEventCounterScope scope = subEventCounterScope(ownerId);
-        return scope == null ? "" : scope.eventId();
+        if (scope == null || (StringUtils.hasText(subEventId) && !scope.subEventId().equals(subEventId))) {
+            return "";
+        }
+        String runtime = scope.eventId();
+        return !StringUtils.hasText(eventId) || runtime.equals(eventId) || rootEventId(runtime).equals(eventId)
+                ? runtime : "";
+    }
+
+    private boolean isRuntimeEventAdmin(String runtime, String userId) {
+        String parentId = rootEventId(runtime);
+        ActivityEvent parent = findPreferredEventRecord(parentId);
+        if (!parentId.equals(runtime) && (parent == null || !ActivitiesEventLeaderboardService.matchesGroupOwner(
+                parentId, runtime, parent, findPreferredEventRecord(runtime)))) {
+            return false;
+        }
+        return isEventAdminUser(parentId, userId, parent);
     }
 
     private boolean isProtectedOwnerMember(String ownerType, String ownerId, String targetUserId) {
@@ -5431,7 +5449,17 @@ public class ActivitiesMembersService implements com.raxim.myscoutee.domain.even
                 normalizedEventId + ":" + normalizedSubEventId);
     }
 
+    private String rootEventId(String runtime) {
+        int slot = runtime.indexOf(":slot:");
+        return slot > 0 ? runtime.substring(0, slot) : runtime;
+    }
+
     private SubEventCounterScope subEventCounterScope(String ownerId) {
+        SubEventCounterScope scope = subEventRuntimeScope(ownerId);
+        return scope == null ? null : new SubEventCounterScope(rootEventId(scope.eventId()), scope.subEventId());
+    }
+
+    private SubEventCounterScope subEventRuntimeScope(String ownerId) {
         String normalizedOwnerId = normalizeId(ownerId);
         int subEventSeparator = normalizedOwnerId.lastIndexOf(':');
         if (subEventSeparator <= 0 || subEventSeparator >= normalizedOwnerId.length() - 1) {
@@ -5439,12 +5467,8 @@ public class ActivitiesMembersService implements com.raxim.myscoutee.domain.even
         }
         String runtimeEventId = normalizedOwnerId.substring(0, subEventSeparator);
         String subEventId = normalizedOwnerId.substring(subEventSeparator + 1);
-        int slotMarker = runtimeEventId.indexOf(":slot:");
-        String eventId = slotMarker > 0
-                ? runtimeEventId.substring(0, slotMarker)
-                : runtimeEventId;
-        return StringUtils.hasText(eventId) && StringUtils.hasText(subEventId)
-                ? new SubEventCounterScope(eventId, subEventId)
+        return StringUtils.hasText(runtimeEventId) && StringUtils.hasText(subEventId)
+                ? new SubEventCounterScope(runtimeEventId, subEventId)
                 : null;
     }
 

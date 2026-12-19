@@ -309,7 +309,13 @@ public class IdeaPostsService implements com.raxim.myscoutee.domain.content.api.
         post.setUpdatedDate(nowIso);
         post.setUpdatedUser(actorUserId);
         IdeaPost saved = ideaPostsRepository.save(post);
-        removedManagedImages.values().forEach(mediaStorageService::deletePublicObjectOrThrow);
+        if (!removedManagedImages.isEmpty()) {
+            String owner = MediaAccessPaths.storageSegment(actorUserId);
+            boolean demo = MongoSessionModeContext.currentMode() == MongoSessionMode.DEMO;
+            removedManagedImages.forEach((group, url) -> {
+                if (ownsArticleUpload(group, owner, demo)) mediaStorageService.deletePublicObjectOrThrow(url);
+            });
+        }
         adminTelemetryService.record("article.saved", "content", saved.getId(), actorUserId);
         return ideaPostMapper.toDto(saved);
     }
@@ -352,6 +358,15 @@ public class IdeaPostsService implements com.raxim.myscoutee.domain.content.api.
             return "";
         }
         return Jsoup.clean(normalized, "https://myscoutee.invalid/", IDEA_HTML_SAFELIST);
+    }
+
+    // A gallery URL can be pasted or copied. Only the uploader can delete the stored set.
+    static boolean ownsArticleUpload(String group, String owner, boolean demo) {
+        if (owner.isEmpty()) return false;
+        String namespace = demo ? "public/demo/" : group.startsWith("private/") ? "private/" : "";
+        String prefix = namespace + "images/" + owner + "/image/";
+        return group.startsWith(prefix) && group.length() > prefix.length()
+                && group.indexOf('/', prefix.length()) < 0;
     }
 
     private Map<String, String> removedManagedImages(

@@ -80,6 +80,10 @@ func scopedAssetMembers(ctx context.Context, db *mongo.Database, id, event, stag
 	if err := cursor.Decode(&asset); err != nil {
 		return nil, err
 	}
+	return scopedAssetRoster(ctx, db, asset, id, event, stage, request, pending, rows)
+}
+
+func scopedAssetRoster(ctx context.Context, db *mongo.Database, asset bson.M, id, event, stage, request string, pending bool, rows []bson.M) ([]bson.M, error) {
 	manager, err := resolveScopedManager(ctx, db, id, event, stage, true)
 	if err != nil {
 		return nil, err
@@ -116,7 +120,7 @@ func scopedAssetMembers(ctx context.Context, db *mongo.Database, id, event, stag
 		if managed {
 			action = cmp.Or(memberText(stored, "actionAtIso"), action)
 		}
-		m := bson.M{"syncKey": cmp.Or(memberID(r), "asset-scope-request:"+id+":"+uid), "ownerType": "asset", "ownerId": id, "userId": uid, "role": role, "status": status, "organizerOnly": stored["organizerOnly"] == true, "actionAtIso": action, "metAtIso": action, "metWhere": memberText(asset, "title")}
+		m := bson.M{"syncKey": cmp.Or(memberID(r), memberText(r, "id"), "asset-scope-request:"+id+":"+uid), "ownerType": "asset", "ownerId": id, "userId": uid, "role": role, "status": status, "organizerOnly": stored["organizerOnly"] == true, "actionAtIso": action, "metAtIso": action, "metWhere": memberText(asset, "title")}
 		if managed {
 			m["updatedDate"] = cmp.Or(memberText(stored, "updatedDate"), action)
 			m["managerGrantedByUserId"] = stored["managerGrantedByUserId"]
