@@ -46,7 +46,7 @@ pub async fn record_meetings(
                 );
                 let identity = doc! {"_id":&key,"syncKey":&key,"mode":"single","createdDate":&at,"createdUser":SYSTEM,"ownerUserId":left,"relatedUserId":right,"scoreGiven":0,"scoreReceived":0,"mutuallyRated":false};
                 let update = doc! {"updatedDate":&at,"updatedUser":SYSTEM,"met":true,"metEventId":event,"eventName":title};
-                let filter = doc! {"mode":"single","$or":[{"ownerUserId":left,"relatedUserId":right},{"ownerUserId":right,"relatedUserId":left},{"syncKey":key}]};
+                let filter = doc! {"mode":"single","campaignId":null,"$or":[{"ownerUserId":left,"relatedUserId":right},{"ownerUserId":right,"relatedUserId":left},{"syncKey":key}]};
                 writes.push(
                     UpdateOneModel::builder()
                         .namespace(ns.clone())

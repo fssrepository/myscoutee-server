@@ -26,14 +26,23 @@ pub async fn purge_owned_media(pc: &mut PurgeContext) -> Result<Vec<String>, Err
         })
         .collect::<Vec<_>>();
     pc.remember_owned(&[], &ids).await?;
-    if let Some(storage) = pc.storage() {
+    delete_asset_media(pc.storage(), rows).await?;
+    Ok(ids)
+}
+pub async fn delete_asset_media(
+    storage: Option<
+        myscoutee_base::domain::media::Storage<'_, myscoutee_base::domain::media::S3Store>,
+    >,
+    rows: Vec<Document>,
+) -> Result<(), Error> {
+    if let Some(storage) = storage {
         for row in rows {
             storage
                 .delete(row.get_str("imageUrl").unwrap_or_default())
                 .await?
         }
     }
-    Ok(ids)
+    Ok(())
 }
 pub async fn delete_owned_records(
     db: &Database,

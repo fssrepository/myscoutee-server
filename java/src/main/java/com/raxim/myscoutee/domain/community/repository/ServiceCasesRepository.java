@@ -9,7 +9,8 @@ import org.springframework.data.mongodb.repository.Update;
 import com.raxim.myscoutee.domain.community.document.ServiceCase;
 
 public interface ServiceCasesRepository extends MongoRepository<ServiceCase, String> {
-    List<ServiceCase> findByCommunityId(String communityId, Pageable page);
+    @org.springframework.data.mongodb.repository.Meta(cursorBatchSize = 50)
+    java.util.stream.Stream<ServiceCase> streamByCommunityIdOrderByIdAsc(String communityId);
     @Query("{'baseGroupId':?0,'participantAccountIds':?1,'status':{'$nin':['cancelled','trash']},'boardTasks':{'$elemMatch':{'assigneeAccountIds':?1,'startAtIso':{'$lt':?3},'$or':[{'endAtIso':{'$gt':?2}},{'endAtIso':null,'startAtIso':{'$gte':?2}}]}}}")
     List<ServiceCase> assignedCalendar(String baseId, String actor, String from, String to);
     @Query("{'baseGroupId':?0,'$or':[{'participantAccountIds':?1},{'communityId':{'$in':?2}}],'status':{'$in':?3},'caseType':{'$in':?4}}")

@@ -85,6 +85,14 @@ public final class RemoteEventPayments extends RemoteReadTransport implements Ev
                 "event-payments.pending-sources", EventPaymentsProtocol.MAX_RESPONSE_BYTES, v -> sourceIds.containsAll(v));
         return result;
     }
+    @Override public boolean matchesEventBooking(String session, String userId, String sourceId, String slot) {
+        var command = new EventPaymentsProtocol.Join(EventPaymentsProtocol.Scope.current(), session, userId, sourceId, slot, null, null, null);
+        if (!EventPaymentsProtocol.valid(command)) return false;
+        byte[] bytes = mapper.writeValueAsBytes(command);
+        if (bytes.length > EventPaymentsProtocol.MAX_REQUEST_BYTES) return false;
+        return ownerExchange(EventPaymentsProtocol.MATCH, bytes, new TypeReference<EventPaymentsProtocol.Decision>() {},
+                "event-payments.match", EventPaymentsProtocol.MAX_RESPONSE_BYTES, value -> value.value() != null).value();
+    }
     private <T> T ownerExchange(String path, byte[] bytes, TypeReference<T> type, String operation, int limit,
             java.util.function.Predicate<T> valid) {
         try {

@@ -141,9 +141,7 @@ pub async fn change_asset_manager(
         .map_err(storage)?;
     let profile = profiles.get(target);
     let now = iso(OffsetDateTime::now_utc());
-    let member = if revoke {
-        existing
-    } else {
+    if !revoke {
         let known = existing
             .as_ref()
             .is_some_and(|m| text(m, "status") != "deleted")
@@ -151,26 +149,46 @@ pub async fn change_asset_manager(
         if !known || !profile.is_some_and(asset_user_active) {
             return Ok(None);
         }
-        promote_asset_member(db, existing.as_ref(), id, target, actor, &now)
-            .await
-            .map_err(storage)?
-    };
-    let Some(member) = member else {
-        return Ok(None);
-    };
+    }
+    let member = doc! {"userId":target,"status":"accepted","actionAtIso":&now};
     let mut patch = doc! {"updatedDate":&now,"updatedUser":actor,"requests":manager_requests(&asset,&member,profile,&now,revoke)};
     if !revoke {
         score_asset_patch(db, &asset, &mut patch, profiles.get(owner))
             .await
             .map_err(storage)?;
     }
+    let keys: Vec<_> = patch.keys().cloned().collect();
     let Some(next) = update_asset_snapshot(db, &asset, patch, &[])
         .await
         .map_err(storage)?
     else {
         return Ok(None);
     };
-    if revoke && !delete_asset_member(db, &member).await.map_err(storage)? {
+    let changed = if revoke {
+        delete_asset_member(db, existing.as_ref().ok_or(StatusCode::CONFLICT)?)
+            .await
+            .map_err(storage)?
+    } else {
+        promote_asset_member(db, existing.as_ref(), id, target, actor, &now)
+            .await
+            .map_err(storage)?
+            .is_some()
+    };
+    if !changed {
+        // A conditional write rejected the role change. Undo only this asset version.
+        let mut restore = Document::new();
+        let mut unset = Vec::new();
+        for key in &keys {
+            if let Some(value) = asset.get(key) {
+                restore.insert(key.as_str(), value.clone());
+            } else {
+                unset.push(key.as_str());
+            }
+        }
+        update_asset_snapshot(db, &next, restore, &unset)
+            .await
+            .map_err(storage)?;
+
         return Err(StatusCode::CONFLICT);
     }
     sync_asset_request_projection(db, &asset, &next)

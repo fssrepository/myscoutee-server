@@ -7,9 +7,9 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 
-	"github.com/robfig/cron/v3"
 	"go.mongodb.org/mongo-driver/v2/bson"
 	"go.mongodb.org/mongo-driver/v2/mongo"
 	"go.mongodb.org/mongo-driver/v2/mongo/options"
@@ -61,18 +61,7 @@ func nextCampaign(rule bson.M, after time.Time) *time.Time {
 		if err != nil {
 			return nil
 		}
-		sched, err := cron.NewParser(cron.Second | cron.Minute | cron.Hour | cron.Dom | cron.Month | cron.Dow | cron.Descriptor).Parse(expr)
-		if err != nil {
-			return nil
-		}
-		spec, ok := sched.(*cron.SpecSchedule)
-		if !ok {
-			return nil
-		}
-		// Spring requires both day fields to match. robfig selects AND when the wildcard bit is set.
-		spec.Dom |= 1 << 63
-		spec.Location = zone
-		next = spec.Next(after.UTC()).UTC()
+		next = nextCronAfter(expr, zone, after)
 		if next.IsZero() {
 			return nil
 		}
@@ -113,7 +102,9 @@ func (w MessageWorker) WatchCampaigns(ctx context.Context, stream *changes.Chang
 		return
 	}
 	delay := campaignDelay("EMAIL_PROMOTIONS_SCHEDULER_POLL_DELAY_MS", 60000)
+	var revision atomic.Uint64
 	present := stream.WatchPresence("email-campaign-presence", []string{campaigns}, func(ctx context.Context) (bool, error) {
+		revision.Add(1)
 		err := registry.DB.Collection(campaigns).FindOne(ctx, bson.M{"enabled": true}, options.FindOne().SetProjection(bson.M{"_id": 1})).Err()
 		if errors.Is(err, mongo.ErrNoDocuments) {
 			return false, nil
@@ -129,7 +120,7 @@ func (w MessageWorker) WatchCampaigns(ctx context.Context, stream *changes.Chang
 				return
 			case <-timer.C:
 				if present() {
-					if err := w.PlanCampaigns(ctx, registry, box); err != nil && ctx.Err() == nil {
+					if err := w.planCampaigns(ctx, registry, box, &revision); err != nil && ctx.Err() == nil {
 						log.Print("Email campaign planning failed")
 					}
 				}
@@ -139,7 +130,7 @@ func (w MessageWorker) WatchCampaigns(ctx context.Context, stream *changes.Chang
 	}()
 }
 
-func (w MessageWorker) PlanCampaigns(ctx context.Context, registry *jobs.NotificationRuleRegistry, box jobs.Outbox) error {
+func (w MessageWorker) planCampaigns(ctx context.Context, registry *jobs.NotificationRuleRegistry, box jobs.Outbox, revision *atomic.Uint64) error {
 	groups, err := registry.ConfiguredGroups(ctx, planningRule)
 	if err != nil {
 		return err
@@ -166,7 +157,7 @@ func (w MessageWorker) PlanCampaigns(ctx context.Context, registry *jobs.Notific
 			if !campaignDue(rule, now) {
 				continue
 			}
-			err = errors.Join(err, w.runCampaign(ctx, job, rule, labels, box))
+			err = errors.Join(err, w.runCampaign(ctx, job, rule, labels, box, revision))
 		}
 		if err != nil {
 			status, summary = "failed", labels.detail("failed")
@@ -176,7 +167,7 @@ func (w MessageWorker) PlanCampaigns(ctx context.Context, registry *jobs.Notific
 	}
 	return failure
 }
-func (w MessageWorker) runCampaign(ctx context.Context, job jobs.JobRule, rule bson.M, labels messageLabels, box jobs.Outbox) error {
+func (w MessageWorker) runCampaign(ctx context.Context, job jobs.JobRule, rule bson.M, labels messageLabels, box jobs.Outbox, revision *atomic.Uint64) error {
 	key := stageText(rule, "ruleKey")
 	filter := bson.M{"baseGroupId": job.Group, "ruleKey": key, "enabled": true, "suspended": bson.M{"$ne": true}, "lastRunAtIso": rule["lastRunAtIso"]}
 	at := util.ISO(time.Now())
@@ -190,7 +181,7 @@ func (w MessageWorker) runCampaign(ctx context.Context, job jobs.JobRule, rule b
 	if err = beginMessageRun(ctx, box.DB, runID, key, stageText(rule, "scheduleType"), at, labels.detail("campaign.started")); err != nil {
 		return err
 	}
-	result, workErr := w.planRule(ctx, job, rule, labels, box, runID)
+	result, workErr := w.planRule(ctx, job, rule, labels, box, runID, revision)
 	if workErr != nil {
 		result = taskResult{status: "failed", detail: labels.detail("failed")}
 	}
@@ -233,7 +224,7 @@ func campaignExclusions(ctx context.Context, db *mongo.Database, rule bson.M, id
 	return excluded, rows.Err()
 }
 
-func (w MessageWorker) planRule(ctx context.Context, job jobs.JobRule, rule bson.M, labels messageLabels, box jobs.Outbox, runID string) (taskResult, error) {
+func (w MessageWorker) planRule(ctx context.Context, job jobs.JobRule, rule bson.M, labels messageLabels, box jobs.Outbox, runID string, revision *atomic.Uint64) (taskResult, error) {
 	result := taskResult{status: "completed"}
 	summary := func() taskResult {
 		result.count = result.notifications + result.emails
@@ -295,13 +286,21 @@ func (w MessageWorker) planRule(ctx context.Context, job jobs.JobRule, rule bson
 	now := time.Now().UTC()
 	key := stageText(rule, "ruleKey")
 	task := bson.M{"baseGroupId": job.Group, "taskKey": key, "notificationTemplateKey": rule["notificationTemplateKey"], "emailTemplateKey": rule["templateKey"]}
+	active := bson.M{"baseGroupId": job.Group, "ruleKey": key, "enabled": true, "suspended": bson.M{"$ne": true}}
+	var seen uint64
+	checkActive := func() (bool, error) {
+		seen = revision.Load()
+		err := db.Collection(campaigns).FindOne(ctx, active, options.FindOne().SetProjection(bson.M{"_id": 1})).Err()
+		if errors.Is(err, mongo.ErrNoDocuments) {
+			return false, nil
+		}
+		return err == nil, err
+	}
+	suspended := taskResult{status: "suspended", detail: labels.detail("campaign.suspended")}
 	for cursor.Next(ctx) {
-		active := bson.M{"baseGroupId": job.Group, "ruleKey": key, "enabled": true, "suspended": bson.M{"$ne": true}}
-		if err := db.Collection(campaigns).FindOne(ctx, active, options.FindOne().SetProjection(bson.M{"_id": 1})).Err(); err != nil {
-			if errors.Is(err, mongo.ErrNoDocuments) {
-				return taskResult{status: "suspended", detail: labels.detail("campaign.suspended")}, nil
-			}
-			return result, err
+		running, err := checkActive()
+		if !running || err != nil {
+			return suspended, err
 		}
 		var audits, letters, users []bson.M
 		var ids []string
@@ -324,6 +323,15 @@ func (w MessageWorker) planRule(ctx context.Context, job jobs.JobRule, rule bson
 		}
 		var fallback []recipient
 		for _, user := range users {
+			if revision.Load() != seen {
+				running, err = checkActive()
+				if err != nil {
+					return result, err
+				}
+				if !running {
+					break
+				}
+			}
 			vars := campaignVariables(rule, user, base, countries, branding, labels)
 			accepted, err := sendScheduledNotification(ctx, box, user, notification, vars, key, base)
 			if err != nil {
@@ -344,6 +352,11 @@ func (w MessageWorker) planRule(ctx context.Context, job jobs.JobRule, rule bson
 				ids = append(ids, stageText(user, "userId"))
 			}
 		}
+		if !running {
+			fallback = nil
+			ids = nil
+		}
+		notified := len(audits)
 		excluded, err := campaignExclusions(ctx, db, rule, ids, now)
 		if err != nil {
 			return result, err
@@ -364,10 +377,22 @@ func (w MessageWorker) planRule(ctx context.Context, job jobs.JobRule, rule bson
 			result.emails++
 			audits = append(audits, deliveryRecord(runID, task, user, "email", "queued", labels.detail("queued")))
 		}
+		if running && revision.Load() != seen {
+			running, err = checkActive()
+			if err != nil {
+				return result, err
+			}
+		}
+		if !running {
+			audits = audits[:notified]
+		}
 		if len(audits) > 0 {
 			if _, err = db.Collection("scheduledMessageDeliveries").InsertMany(ctx, audits); err != nil {
 				return result, err
 			}
+		}
+		if !running {
+			return suspended, nil
 		}
 		if len(letters) > 0 {
 			if _, err = db.Collection("emailOutbox").InsertMany(ctx, letters); err != nil {

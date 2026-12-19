@@ -21,6 +21,9 @@ import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.data.domain.Sort;
 import org.springframework.data.mongodb.core.MongoTemplate;
 import org.springframework.data.mongodb.core.index.Index;
+import org.springframework.data.mongodb.core.index.PartialIndexFilter;
+import org.springframework.data.mongodb.core.query.Criteria;
+import org.springframework.data.mongodb.core.query.Query;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
 
@@ -124,6 +127,12 @@ public class AffinityRecomputeTaskService implements com.raxim.myscoutee.domain.
                         .on("availableAtIso", Sort.Direction.ASC));
         mongoTemplate.indexOps(AffinityRecomputeTask.class)
                 .createIndex(new Index()
+                        .named("affinity_recompute_running_lease")
+                        .on("leaseUntilIso", Sort.Direction.ASC)
+                        .on("baseGroupId", Sort.Direction.ASC)
+                        .partial(PartialIndexFilter.of(Criteria.where("status").is(STATUS_RUNNING))));
+        mongoTemplate.indexOps(AffinityRecomputeTask.class)
+                .createIndex(new Index()
                         .named("affinity_recompute_task_target_status")
                         .on("targetType", Sort.Direction.ASC)
                         .on("status", Sort.Direction.ASC));
@@ -196,15 +205,22 @@ public class AffinityRecomputeTaskService implements com.raxim.myscoutee.domain.
         return tasksRepository.findByTaskKey(taskKey).orElse(null);
     }
 
-    public List<AffinityRecomputeTask> findPendingDueTasks(Instant now, int limit) {
-        String dueIso = iso(now);
-        int normalizedLimit = Math.max(1, limit);
-        List<AffinityRecomputeTask> due = tasksRepository
-                .findByBaseGroupIdAndStatusAndAvailableAtIsoLessThanEqualOrderByAvailableAtIsoAsc(JobGroupContext.groupId(), STATUS_PENDING, dueIso, org.springframework.data.domain.PageRequest.of(0, normalizedLimit));
-        if (due == null || due.isEmpty()) {
-            return List.of();
-        }
-        return due.stream().limit(normalizedLimit).toList();
+    static Criteria expiredLease(String now) {
+        return Criteria.where("status").is(STATUS_RUNNING).and("leaseUntilIso").gt("").lte(now);
+    }
+
+    static Criteria dueAt(Instant now) {
+        String cutoff = now.toString();
+        return new Criteria().orOperator(
+                Criteria.where("status").is(STATUS_PENDING).and("availableAtIso").lte(cutoff),
+                expiredLease(cutoff));
+    }
+
+    public List<AffinityRecomputeTask> findDueTasks(Instant now, int limit) {
+        Query query = Query.query(dueAt(now == null ? Instant.now() : now))
+                .addCriteria(Criteria.where("baseGroupId").is(JobGroupContext.groupId()))
+                .with(Sort.by("availableAtIso")).limit(Math.max(1, limit));
+        return mongoTemplate.find(query, AffinityRecomputeTask.class);
     }
 
     public AffinityRecomputeTask save(AffinityRecomputeTask task) {

@@ -1,15 +1,12 @@
-use crate::{
-    common::delivery::lifecycle::next_version,
-    domain::chat::service::chat_attachment_lifecycle::project_attachment,
-};
+use crate::common::delivery::lifecycle::next_version;
 use futures_util::TryStreamExt;
 use mongodb::{
     bson::{Bson, Document, doc},
-    error::{Error, Result},
+    error::Result,
 };
 use myscoutee_base::{
     common::{distinct_ids, parse_exact_instant},
-    domain::notifications::{NotificationDelivery, NotificationIntent, Outbox},
+    domain::notifications::{NotificationIntent, Outbox},
 };
 use std::collections::{BTreeMap, HashMap};
 use time::OffsetDateTime;
@@ -307,6 +304,12 @@ impl ModelStatus<'_> {
                 _ => active.push(uid.clone()),
             }
         }
+        if matches!(
+            text(row, "moderationStatus"),
+            "blocked" | "rejected" | "under-review"
+        ) {
+            return Ok(true);
+        }
         if !next.is_empty() && !active.is_empty() {
             next = "UR"
         }
@@ -314,16 +317,8 @@ impl ModelStatus<'_> {
         let hidden = matches!(current, "UR" | "D" | "I" | "B");
         let restore = next.is_empty();
         let mut previous = current;
-        let update = if restore {
+        let mut update = if restore {
             if !hidden || kind == "asset" && active.is_empty() {
-                return Ok(true);
-            }
-            if current == "B"
-                && matches!(
-                    text(row, "moderationStatus"),
-                    "blocked" | "rejected" | "under-review"
-                )
-            {
                 return Ok(true);
             }
             if kind == "event" {
@@ -348,8 +343,22 @@ impl ModelStatus<'_> {
             }
             doc! {"$inc":{"version":1_i64},"$set":{"status":next,"statusBeforeSuppression":previous}}
         };
-        let mut q =
-            doc! {"_id":row.get("_id"),"version":row.get("version"),"status":row.get("status")};
+        // A retry must still deliver this exact transition after the status has changed.
+        let mut work = doc! {"id":uuid::Uuid::new_v4().to_string(),"revision":next_version(row).max(1),
+        "actor":text(row,"updatedUser"),"available":restore,"profileStatus":true};
+        if kind == "asset" {
+            work.insert("counterUsers", Bson::Array(Vec::new()));
+            if !restore {
+                work.insert("reason", next);
+            }
+        } else if !restore {
+            work.insert("attachmentReason", next);
+        }
+        if let Some(notice) = self.notice(kind, id, row, next, previous, active, &v.members) {
+            work.insert("notification", mongodb::bson::to_bson(&notice)?);
+        }
+        update.insert("$push", doc! {"lifecycleWork":work});
+        let mut q = doc! {"lifecycleWork.31":{"$exists":false},"_id":row.get("_id"),"version":row.get("version"),"status":row.get("status"),"moderationStatus":row.get("moderationStatus")};
         if !text(row, "updatedDate").is_empty() {
             q.insert("updatedDate", row.get("updatedDate"));
         }
@@ -363,13 +372,10 @@ impl ModelStatus<'_> {
         {
             return Ok(false);
         }
-        self.notice(kind, id, row, next, previous, active, &v.members)
-            .await?;
-        project_attachment(db, kind, id, next_version(row).max(1), restore, next).await?;
         Ok(true)
     }
 
-    async fn notice(
+    fn notice(
         &self,
         kind: &str,
         id: &str,
@@ -378,7 +384,7 @@ impl ModelStatus<'_> {
         previous: &str,
         mut audience: Vec<String>,
         members: &[String],
-    ) -> Result<()> {
+    ) -> Option<NotificationIntent> {
         let mut scope = if kind == "event" {
             "event-active-admins"
         } else {
@@ -409,11 +415,11 @@ impl ModelStatus<'_> {
                 };
                 "unavailable"
             }
-            _ => return Ok(()),
+            _ => return None,
         };
         let recipients = distinct_ids(audience.iter().map(String::as_str));
         if recipients.is_empty() {
-            return Ok(());
+            return None;
         }
         let name = format!("{kind}-{change}");
         let label = |key: &str| self.labels.get(key).map(String::as_str).unwrap_or_default();
@@ -428,30 +434,26 @@ impl ModelStatus<'_> {
         } else {
             text(row, "imageUrl")
         };
-        self.outbox
-            .enqueue(&NotificationIntent {
-                r#type: name.clone(),
-                entity_type: kind.into(),
-                entity_id: id.into(),
-                recipient_scope: scope.into(),
-                recipient_user_ids: recipients,
-                title: label(&format!("notification.kind.{name}.title")).into(),
-                body: label(&format!("notification.kind.{name}.message"))
-                    .replace(&format!("{{{kind}Title}}"), title),
-                click_url: "/game".into(),
-                icon_url: icon.into(),
-                badge_url: logo.into(),
-                tag: format!("{name}-{id}"),
-                payload: BTreeMap::from([
-                    (format!("{kind}Id"), id.into()),
-                    (format!("{kind}Title"), title.into()),
-                    (format!("{kind}Status"), next.into()),
-                    ("previousStatus".into(), previous.into()),
-                ]),
-                created_user: text(row, "updatedUser").into(),
-            })
-            .await
-            .map_err(|e| Error::custom(e.to_string()))?;
-        Ok(())
+        Some(NotificationIntent {
+            r#type: name.clone(),
+            entity_type: kind.into(),
+            entity_id: id.into(),
+            recipient_scope: scope.into(),
+            recipient_user_ids: recipients,
+            title: label(&format!("notification.kind.{name}.title")).into(),
+            body: label(&format!("notification.kind.{name}.message"))
+                .replace(&format!("{{{kind}Title}}"), title),
+            click_url: "/game".into(),
+            icon_url: icon.into(),
+            badge_url: logo.into(),
+            tag: format!("{name}-{id}"),
+            payload: BTreeMap::from([
+                (format!("{kind}Id"), id.into()),
+                (format!("{kind}Title"), title.into()),
+                (format!("{kind}Status"), next.into()),
+                ("previousStatus".into(), previous.into()),
+            ]),
+            created_user: text(row, "updatedUser").into(),
+        })
     }
 }

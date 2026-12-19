@@ -12,6 +12,7 @@ import (
 
 	store "github.com/fssrepository/myscoutee-base/server/go/common/mongo"
 	accounts "github.com/fssrepository/myscoutee-base/server/go/domain/accounts/service"
+	media "github.com/fssrepository/myscoutee-base/server/go/domain/media/service"
 )
 
 func PurgeOwnedEvents(ctx context.Context, p *accounts.PurgeContext) error {
@@ -32,13 +33,18 @@ func PurgeOwnedEvents(ctx context.Context, p *accounts.PurgeContext) error {
 	if err = p.RememberOwned(ctx, sources, nil); err != nil {
 		return err
 	}
+	return DeleteOwnedEvents(ctx, p.DB, p.Storage, events, ids, p.Job.OwnedEventIDs)
+}
+func DeleteOwnedEvents(ctx context.Context, db *mongo.Database, storage media.Storage, events []bson.M, ids bson.A, sources []string) error {
+	c := db.Collection("events")
+	var err error
 	for _, event := range events {
 		ref, _ := event["imageUrl"].(string)
-		if err = p.Storage.Delete(ctx, ref); err != nil {
+		if err = storage.Delete(ctx, ref); err != nil {
 			return err
 		}
 	}
-	if err = PurgeMemberships(ctx, p.DB, "event", p.Job.OwnedEventIDs); err != nil {
+	if err = PurgeMemberships(ctx, db, "event", sources); err != nil {
 		return err
 	}
 	if len(ids) > 0 {
@@ -59,6 +65,9 @@ func PurgeMember(ctx context.Context, db *mongo.Database, user string) error {
 	if _, err := db.Collection("activityMembers").DeleteMany(ctx, bson.M{"ownerType": bson.M{"$in": bson.A{"event", "asset"}}, "userId": user}); err != nil {
 		return err
 	}
+	return nil
+}
+func PurgeManagedAdmins(ctx context.Context, db *mongo.Database, user string) error {
 	_, err := db.Collection("events").UpdateMany(ctx, bson.M{"admins": user}, bson.M{"$pull": bson.M{"admins": user}})
 	return err
 }
@@ -120,14 +129,13 @@ func cleanResources(row bson.M, user string, assets []string) bson.M {
 	return changes
 }
 
-func PurgeActivityResources(ctx context.Context, p *accounts.PurgeContext) error {
-	user := p.Job.UserID
-	c := p.DB.Collection("activityResources")
-	if err := store.DeleteByAnyField(ctx, p.DB, "activityResources", user, "assetOwnerUserId", "createdUser", "updatedUser"); err != nil {
+func PurgeActivityResources(ctx context.Context, db *mongo.Database, user string, eventIDs, assetIDs []string) error {
+	c := db.Collection("activityResources")
+	if err := store.DeleteByAnyField(ctx, db, "activityResources", user, "assetOwnerUserId", "createdUser", "updatedUser"); err != nil {
 		return err
 	}
-	if len(p.Job.OwnedEventIDs) > 0 {
-		if _, err := c.DeleteMany(ctx, bson.M{"ownerId": bson.M{"$in": p.Job.OwnedEventIDs}}); err != nil {
+	if len(eventIDs) > 0 {
+		if _, err := c.DeleteMany(ctx, bson.M{"ownerId": bson.M{"$in": eventIDs}}); err != nil {
 			return err
 		}
 	}
@@ -147,7 +155,7 @@ func PurgeActivityResources(ctx context.Context, p *accounts.PurgeContext) error
 		if err := cursor.Decode(&row); err != nil {
 			return err
 		}
-		changes := cleanResources(row, user, p.Job.OwnedAssetIDs)
+		changes := cleanResources(row, user, assetIDs)
 		if len(changes) == 0 {
 			continue
 		}

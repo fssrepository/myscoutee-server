@@ -360,7 +360,7 @@ public class OperatorConfigurationService implements com.raxim.myscoutee.domain.
                 return firebaseTestResult(
                         request.kind(),
                         false,
-                        "Live Firebase capability tests are unavailable in Explore/demo mode.",
+                        "operator.configuration.firebase.test.demo",
                         clock.instant());
             }
             DeploymentConfiguration configuration = loadPersisted();
@@ -402,8 +402,7 @@ public class OperatorConfigurationService implements com.raxim.myscoutee.domain.
             return firebaseTestResult(
                     ConfigurationTestKind.FIREBASE_AUTHENTICATION,
                     false,
-                    "Firebase authentication test unavailable: projectId and "
-                            + "authentication credential must be configured.",
+                    "operator.configuration.firebase.test.authentication.unavailable",
                     testedAt);
         }
         try {
@@ -417,15 +416,13 @@ public class OperatorConfigurationService implements com.raxim.myscoutee.domain.
             return firebaseTestResult(
                     ConfigurationTestKind.FIREBASE_AUTHENTICATION,
                     true,
-                    "Firebase authentication and browser configuration tests succeeded.",
+                    "operator.configuration.firebase.test.authentication.success",
                     testedAt);
         } catch (RuntimeException exception) {
             return firebaseTestResult(
                     ConfigurationTestKind.FIREBASE_AUTHENTICATION,
                     false,
-                    "Firebase authentication test failed. Check the configured "
-                            + "web app, browser API key, project, and "
-                            + "service-account permissions.",
+                    "operator.configuration.firebase.test.authentication.failed",
                     testedAt);
         }
     }
@@ -443,8 +440,7 @@ public class OperatorConfigurationService implements com.raxim.myscoutee.domain.
             return firebaseTestResult(
                     ConfigurationTestKind.FIREBASE_MESSAGING,
                     false,
-                    "Firebase messaging test unavailable: projectId and messaging "
-                            + "credential must be configured.",
+                    "operator.configuration.firebase.test.messaging.unavailable",
                     testedAt);
         }
         DeploymentConfiguration.FirebasePublicClient publicClient =
@@ -460,8 +456,7 @@ public class OperatorConfigurationService implements com.raxim.myscoutee.domain.
             return firebaseTestResult(
                     ConfigurationTestKind.FIREBASE_MESSAGING,
                     false,
-                    "Firebase messaging test failed. Browser readiness proof "
-                            + "for the current saved configuration is required.",
+                    "operator.configuration.firebase.test.messaging.proof",
                     testedAt);
         }
         try {
@@ -480,17 +475,22 @@ public class OperatorConfigurationService implements com.raxim.myscoutee.domain.
             return firebaseTestResult(
                     ConfigurationTestKind.FIREBASE_MESSAGING,
                     true,
-                    "Firebase browser messaging readiness test succeeded.",
+                    "operator.configuration.firebase.test.messaging.success",
                     testedAt);
         } catch (RuntimeException exception) {
             return firebaseTestResult(
                     ConfigurationTestKind.FIREBASE_MESSAGING,
                     false,
-                    "Firebase messaging test failed. Check the configured web "
-                            + "app, VAPID public key, project, browser support, "
-                            + "and service-account permissions.",
+                    "operator.configuration.firebase.test.messaging.failed",
                     testedAt);
         }
+    }
+
+    private org.springframework.context.MessageSource messages;
+
+    @org.springframework.beans.factory.annotation.Autowired
+    void setMessages(org.springframework.context.MessageSource messages) {
+        this.messages = messages;
     }
 
     private ConfigurationTestResultDto firebaseTestResult(
@@ -501,7 +501,7 @@ public class OperatorConfigurationService implements com.raxim.myscoutee.domain.
         return new ConfigurationTestResultDto(
                 kind,
                 success,
-                message,
+                messages.getMessage(message, null, null, org.springframework.context.i18n.LocaleContextHolder.getLocale()),
                 testedAt.toString(),
                 null);
     }

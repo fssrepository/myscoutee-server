@@ -21,7 +21,6 @@ import org.springframework.data.mongodb.core.MongoTemplate;
 import org.springframework.data.mongodb.core.FindAndModifyOptions;
 import org.springframework.data.mongodb.core.query.Query;
 import org.springframework.data.mongodb.core.query.Update;
-import org.springframework.data.domain.Pageable;
 
 import com.raxim.myscoutee.domain.community.dto.CommunityAnnouncementDtos.*;
 
@@ -109,7 +108,7 @@ class CommunityAnnouncementsServiceTest {
     }
     @Test void closureRetriesItsOutboxBeforeAcknowledgingAndNeverRunsForWork() {
         var a=announcement("2026-10-05T10:00:00.000Z",List.of());
-        when(records.pendingClosure(anyString(),any(Pageable.class))).thenReturn(List.of(a));
+        when(records.pendingClosure(anyString())).thenAnswer(call -> java.util.stream.Stream.of(a));
         when(notifications.enqueueOnce(anyString(),any())).thenThrow(new IllegalStateException("queue unavailable")).thenReturn(Optional.empty());
         JobGroupContext.run(CommunityGroup.WORK_BASE_ID,()->assertThat(service.closeDue(Instant.now())).isZero());
         verifyNoInteractions(records);
@@ -125,12 +124,12 @@ class CommunityAnnouncementsServiceTest {
         var excluded = announcement("2026-10-05T10:00:00.000Z", List.of());
         var eligible = new CommunityAnnouncement("later", "eligible", "admin", "Title", "Body", List.of(), "published", true,
                 "2026-10-05T10:00:00.000Z", "2026-10-05T10:00:00.000Z", null, List.of(), "", "", "", 0L);
-        when(records.pendingClosure(anyString(), any(Pageable.class))).thenAnswer(call ->
-                call.getArgument(1, Pageable.class).getPageNumber() == 0 ? Collections.nCopies(100, excluded) : List.of(eligible));
+        when(records.pendingClosure(anyString())).thenAnswer(call -> java.util.stream.Stream.concat(
+                Collections.nCopies(200, excluded).stream(), java.util.stream.Stream.of(eligible)));
         when(groups.activeCommunityIds(List.of("homes"))).thenReturn(Set.of());
         when(groups.activeCommunityIds(List.of("eligible"))).thenReturn(Set.of("eligible"));
         JobGroupContext.run(CommunityGroup.COMMUNITY_BASE_ID, () -> assertThat(service.closeDue(Instant.now())).isEqualTo(1));
-        verify(records).pendingClosure(anyString(), argThat(page -> page.getPageNumber() == 1));
+        verify(records).pendingClosure(anyString());
         verify(mongo).updateFirst(argThat(query -> "later".equals(query.getQueryObject().get("_id"))), any(Update.class), eq(CommunityAnnouncement.class));
     }
     private CommunityAnnouncement announcement(String closed,List<CommunityAnnouncement.Ballot> ballots) {

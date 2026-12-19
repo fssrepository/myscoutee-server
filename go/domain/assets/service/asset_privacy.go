@@ -9,6 +9,7 @@ import (
 
 	store "github.com/fssrepository/myscoutee-base/server/go/common/mongo"
 	accounts "github.com/fssrepository/myscoutee-base/server/go/domain/accounts/service"
+	media "github.com/fssrepository/myscoutee-base/server/go/domain/media/service"
 )
 
 func PurgeOwnedMedia(ctx context.Context, p *accounts.PurgeContext) ([]string, error) {
@@ -25,13 +26,17 @@ func PurgeOwnedMedia(ctx context.Context, p *accounts.PurgeContext) ([]string, e
 	if err = p.RememberOwned(ctx, nil, ids); err != nil {
 		return nil, err
 	}
+	return ids, DeleteAssetMedia(ctx, p.Storage, assets)
+}
+
+func DeleteAssetMedia(ctx context.Context, storage media.Storage, assets []bson.M) error {
 	for _, asset := range assets {
 		ref, _ := asset["imageUrl"].(string)
-		if err = p.Storage.Delete(ctx, ref); err != nil {
-			return nil, err
+		if err := storage.Delete(ctx, ref); err != nil {
+			return err
 		}
 	}
-	return ids, nil
+	return nil
 }
 
 func DeleteOwnedRecords(ctx context.Context, db *mongo.Database, user string, ids []string) error {

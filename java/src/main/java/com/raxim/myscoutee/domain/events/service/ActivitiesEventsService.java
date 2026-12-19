@@ -2813,7 +2813,7 @@ public class ActivitiesEventsService implements com.raxim.myscoutee.domain.event
                         List.of(sourceId),
                         () -> enqueueTournamentStartedNotification(
                                 notificationEvent,
-                                notificationStage,
+                                notificationStage, sourceId,
                                 viewer.userId()));
                 startNotificationEnqueuedBeforeRoomNotifications = true;
             }
@@ -2834,10 +2834,11 @@ public class ActivitiesEventsService implements com.raxim.myscoutee.domain.event
                 ? savedSubEvents.get(savedStageIndex)
                 : preferredStage;
         boolean finalStage = savedStageIndex >= 0 && savedStageIndex == savedSubEvents.size() - 1;
-        TournamentResultSummary resultSummary = resolveTournamentResultSummary(savedPreferred, savedStage, finalStage);
+        TournamentResultSummary resultSummary = resolveTournamentResultSummary(sourceId, savedStage,
+                finalStage && STAGE_STATUS_FINALIZED.equals(actionTarget.nextStatus()));
         saveSubEventStageRuntime(sourceId, savedPreferred, savedStage, viewer.userId());
         if (!startNotificationEnqueuedBeforeRoomNotifications) {
-            enqueueStageStatusNotifications(savedPreferred, savedStage, actionTarget.action(), actionTarget.nextStatus(), viewer.userId(), finalStage, resultSummary);
+            enqueueStageStatusNotifications(savedPreferred, sourceId, savedStage, actionTarget.action(), actionTarget.nextStatus(), viewer.userId(), finalStage, resultSummary);
         }
         postStageChatMessage(savedPreferred, savedStage, actionTarget.action(), actionTarget.nextStatus(), finalStage, resultSummary);
         adminTelemetryService.record("event.stage.action", "events", sourceId, viewer.userId(), 1L, Map.of(
@@ -2907,17 +2908,18 @@ public class ActivitiesEventsService implements com.raxim.myscoutee.domain.event
                         List.of(slotSourceId),
                         () -> enqueueTournamentStartedNotification(
                                 notificationEvent,
-                                savedStage,
+                                savedStage, slotSourceId,
                                 actorUserId));
                 startNotificationEnqueuedBeforeRoomNotifications = true;
             }
         }
 
         boolean finalStage = stageIndex == slotStages.size() - 1;
-        TournamentResultSummary resultSummary = resolveTournamentResultSummary(savedPreferredParent, savedStage, finalStage);
+        TournamentResultSummary resultSummary = resolveTournamentResultSummary(slotSourceId, savedStage,
+                finalStage && STAGE_STATUS_FINALIZED.equals(actionTarget.nextStatus()));
         affinityRecomputeTaskService.enqueueEventChanged(parentEventId, actorUserId);
         if (!startNotificationEnqueuedBeforeRoomNotifications) {
-            enqueueStageStatusNotifications(savedPreferredParent, savedStage, actionTarget.action(), actionTarget.nextStatus(), actorUserId, finalStage, resultSummary);
+            enqueueStageStatusNotifications(savedPreferredParent, slotSourceId, savedStage, actionTarget.action(), actionTarget.nextStatus(), actorUserId, finalStage, resultSummary);
         }
         postStageChatMessage(savedPreferredParent, savedStage, actionTarget.action(), actionTarget.nextStatus(), finalStage, resultSummary);
         adminTelemetryService.record("event.stage.action", "events", parentEventId, actorUserId, 1L, Map.of(
@@ -4308,7 +4310,7 @@ public class ActivitiesEventsService implements com.raxim.myscoutee.domain.event
     }
 
     private void enqueueStageStatusNotifications(
-            ActivityEvent event,
+            ActivityEvent event, String ownerId,
             SubEventItem stage,
             String action,
             String nextStatus,
@@ -4324,10 +4326,8 @@ public class ActivitiesEventsService implements com.raxim.myscoutee.domain.event
         }
         String stageTitle = stageTitle(stage);
         Map<String, String> stageNotificationPayload = tournamentStageNotificationPayload(event, stage);
-        List<String> adminUserIds = resolveAdminUserIds(eventId, event.getCreatorUserId());
-        List<String> audienceUserIds = eventAudienceUserIds(event);
         if (STAGE_ACTION_START.equals(action)) {
-            enqueueTournamentStartedNotification(event, stage, actorUserId);
+            enqueueTournamentStartedNotification(event, stage, ownerId, actorUserId);
             return;
         }
         if (STAGE_ACTION_REOPEN.equals(action)) {
@@ -4339,7 +4339,7 @@ public class ActivitiesEventsService implements com.raxim.myscoutee.domain.event
                     "event-stage-scores-under-review",
                     event,
                     "event-stage-participants",
-                    tournamentStageAudienceUserIdsExcludingActor(event, stage, actorUserId),
+                    excludingActor(stageAudience(event, ownerId, stage), actorUserId),
                     stageTitle + " scores under review",
                     stageTitle + " scores were reopened and are under review.",
                     action,
@@ -4349,6 +4349,8 @@ public class ActivitiesEventsService implements com.raxim.myscoutee.domain.event
             return;
         }
         if (STAGE_STATUS_SCORE_REVIEW.equals(nextStatus)) {
+            List<String> adminUserIds = resolveAdminUserIds(eventId, event.getCreatorUserId());
+            List<String> audienceUserIds = stageEventAudience(event, ownerId);
             enqueueEventNotification(
                     "event-stage-review",
                     event,
@@ -4372,6 +4374,8 @@ public class ActivitiesEventsService implements com.raxim.myscoutee.domain.event
             return;
         }
         if (STAGE_STATUS_FINALIZED.equals(nextStatus)) {
+            List<String> participants = resultSummary.participants() == null
+                    ? stageAudience(event, ownerId, stage) : resultSummary.participants();
             Map<String, String> finalizedPayload = new LinkedHashMap<>(stageNotificationPayload);
             finalizedPayload.put("notification_title_key", "notification.event.stage.finalized.title");
             finalizedPayload.put("notification_message_key", "notification.event.stage.finalized.message");
@@ -4380,7 +4384,7 @@ public class ActivitiesEventsService implements com.raxim.myscoutee.domain.event
                     "event-stage-finalized",
                     event,
                     "event-stage-participants",
-                    tournamentStageAudienceUserIdsExcludingActor(event, stage, actorUserId),
+                    excludingActor(participants, actorUserId),
                     stageTitle + " finalized",
                     stageTitle + " has been finalized.",
                     action,
@@ -4388,11 +4392,12 @@ public class ActivitiesEventsService implements com.raxim.myscoutee.domain.event
                     actorUserId,
                     finalizedPayload);
             if (finalStage) {
-                enqueueTournamentFinalOutcomeNotifications(event, stage, action, resultSummary);
+                enqueueTournamentFinalOutcomeNotifications(event, stage, action, resultSummary, participants);
             }
             return;
         }
         if (STAGE_STATUS_SUSPENDED.equals(nextStatus)) {
+            List<String> audienceUserIds = stageEventAudience(event, ownerId);
             enqueueEventNotification(
                     "event-tournament-suspended",
                     event,
@@ -4408,7 +4413,7 @@ public class ActivitiesEventsService implements com.raxim.myscoutee.domain.event
 
     private void enqueueTournamentStartedNotification(
             ActivityEvent event,
-            SubEventItem stage,
+            SubEventItem stage, String ownerId,
             String actorUserId) {
         if (notificationOutboxService == null || event == null || stage == null) {
             return;
@@ -4423,7 +4428,7 @@ public class ActivitiesEventsService implements com.raxim.myscoutee.domain.event
                 "event-tournament-started",
                 event,
                 "event-participants",
-                tournamentStageAudienceUserIdsExcludingActor(event, stage, actorUserId),
+                excludingActor(stageAudience(event, ownerId, stage), actorUserId),
                 stageTitle + " started",
                 stageTitle + " has started. Groups are ready.",
                 STAGE_ACTION_START,
@@ -4455,42 +4460,29 @@ public class ActivitiesEventsService implements com.raxim.myscoutee.domain.event
         return payload;
     }
 
-    private List<String> tournamentStageAudienceUserIdsExcludingActor(
-            ActivityEvent event,
-            SubEventItem stage,
-            String actorUserId) {
-        LinkedHashSet<String> recipientUserIds = new LinkedHashSet<>(tournamentStageAudienceUserIds(event, stage));
-        recipientUserIds.remove(normalizeId(actorUserId));
-        return List.copyOf(recipientUserIds);
+    private List<String> excludingActor(List<String> users, String actor) {
+        String id = normalizeId(actor);
+        return users.stream().filter(user -> !user.equals(id)).toList();
     }
 
-    private List<String> tournamentStageAudienceUserIds(
-            ActivityEvent event,
-            SubEventItem stage) {
-        String stageId = normalizeId(stage == null ? null : stage.id());
-        LinkedHashSet<String> recipientUserIds = new LinkedHashSet<>();
-        if (StringUtils.hasText(stageId)) {
-            String ownerPattern = "^" + Pattern.quote(stageId) + ":group:";
-            activityMembersRepository
-                    .findByOwnerPatternAndStatus(OWNER_TYPE_GROUP, ownerPattern, MEMBER_STATUS_ACCEPTED)
-                    .stream()
-                    .map(ActivityMember::getUserId)
-                    .map(ActivityEventMapper::normalizeId)
-                    .filter(StringUtils::hasText)
-                    .forEach(recipientUserIds::add);
-        }
-        if (recipientUserIds.isEmpty()) {
-            recipientUserIds.addAll(eventAudienceUserIds(event));
-        }
-        return List.copyOf(recipientUserIds);
+    private List<String> stageEventAudience(ActivityEvent event, String owner) {
+        if (owner.equals(normalizeId(event.getSourceId()))) return eventAudienceUserIds(event);
+        var snapshot = activitiesMembersService.queryOwnerSnapshot(OWNER_TYPE_EVENT, owner);
+        return snapshot == null ? List.of() : List.copyOf(snapshot.acceptedMemberUserIds());
+    }
+
+    private List<String> stageAudience(ActivityEvent event, String owner, SubEventItem stage) {
+        return activitiesEventLeaderboardService.stageAudience(owner, event, stage)
+                .orElseGet(() -> stageEventAudience(event, owner));
     }
 
     private void enqueueTournamentFinalOutcomeNotifications(
             ActivityEvent event,
             SubEventItem stage,
             String action,
-            TournamentResultSummary resultSummary) {
-        LinkedHashSet<String> finalistUserIds = new LinkedHashSet<>(tournamentStageAudienceUserIds(event, stage));
+            TournamentResultSummary resultSummary,
+            List<String> participants) {
+        LinkedHashSet<String> finalistUserIds = new LinkedHashSet<>(participants);
         LinkedHashSet<String> winnerUserIds = new LinkedHashSet<>(
                 resultSummary == null ? List.of() : resultSummary.normalizedWinnerUserIds());
         winnerUserIds.retainAll(finalistUserIds);
@@ -4541,23 +4533,24 @@ public class ActivitiesEventsService implements com.raxim.myscoutee.domain.event
     }
 
     private TournamentResultSummary resolveTournamentResultSummary(
-            ActivityEvent event,
-            SubEventItem stage,
-            boolean finalStage) {
-        if (!finalStage || event == null || stage == null || activitiesEventLeaderboardService == null) {
+            String owner, SubEventItem stage, boolean finalized) {
+        if (!finalized || stage == null || activitiesEventLeaderboardService == null) {
             return TournamentResultSummary.empty();
         }
-        String eventId = normalizeId(event.getSourceId());
+        String eventId = normalizeId(owner);
         String stageId = normalizeId(stage.id());
         if (!StringUtils.hasText(eventId) || !StringUtils.hasText(stageId)) {
             return TournamentResultSummary.empty();
         }
         try {
-            EventLeaderboardStateDto state = activitiesEventLeaderboardService.queryState(eventId, stageId);
+            EventLeaderboardStateDto state = activitiesEventLeaderboardService.queryTournamentState(eventId, stageId);
+            if (state == null || state.groups().isEmpty()) return TournamentResultSummary.empty();
             LinkedHashSet<String> winnerUserIds = resolveAdvancingMemberIds(state);
             return new TournamentResultSummary(
                     List.copyOf(winnerUserIds),
-                    resolveWinnerNames(state, winnerUserIds));
+                    resolveWinnerNames(state, winnerUserIds),
+                    state.groups().stream().flatMap(group -> group.members().stream())
+                            .map(EventLeaderboardMemberDto::memberId).distinct().toList());
         } catch (RuntimeException exception) {
             LOGGER.debug("Unable to resolve final tournament result summary for event {} stage {}.", eventId, stageId, exception);
             return TournamentResultSummary.empty();
@@ -5012,9 +5005,6 @@ public class ActivitiesEventsService implements com.raxim.myscoutee.domain.event
             return null;
         }
 
-        ActivitiesMembersService.OwnerMembersSnapshot syncedMembersSnapshot =
-                activitiesMembersService.queryOwnerSnapshot(OWNER_TYPE_EVENT, sourceId);
-
         DiscoveryProfile creator = actor != null ? actor.user() : usersRepository.findByUserId(actorUserId).orElse(null);
         String ownerUserId = normalizeId(request.creatorUserId());
         if (!StringUtils.hasText(ownerUserId)) {
@@ -5027,12 +5017,24 @@ public class ActivitiesEventsService implements com.raxim.myscoutee.domain.event
         boolean allowed = existing == null
                 ? accessControlService.canCurrentActorCreateEvent(ownerUserId, sourceId)
                 : accessControlService.canCurrentActorEditEvent(sourceId);
-        if (!allowed) {
+        if (!allowed || creator == null) return null;
+        if (existing == null) {
+            // Membership and runtime data are shared by all copies of the same event.
+            if (activityEventsRepository.existsBySourceId(sourceId)) return null;
+        } else if (!Objects.equals(normalizeId(existing.getWorkspaceGroupId()), normalizeId(creator.getWorkspaceGroupId()))) {
             return null;
         }
-        ActivityEvent baseRecord = buildSyncedRecord(request, creator, actorUserId, sourceId, syncedMembersSnapshot);
+        ActivitiesMembersService.OwnerMembersSnapshot syncedMembersSnapshot =
+                activitiesMembersService.queryOwnerSnapshot(OWNER_TYPE_EVENT, sourceId);
+        ActivityEvent baseRecord = buildSyncedRecord(request, creator, actorUserId, sourceId, existing, syncedMembersSnapshot);
         if (isPublishedEventManageNoOp(existing, baseRecord)) {
             return toEventDto(existing, actor);
+        }
+        String paymentSessionId = normalizeId(request.paymentSessionId());
+        String paymentSlotId = request.nextSlot() == null ? null : normalizeId(request.nextSlot().id());
+        if (StringUtils.hasText(paymentSessionId)
+                && !paymentService.matchesEventBooking(paymentSessionId, actorUserId, sourceId, paymentSlotId)) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN);
         }
         if (!publishedManageUpdate && EventCancellationService.paidTermsChanged(existing, baseRecord)) {
             baseRecord.setPaidTermsChangedAtIso(Instant.now().toString());
@@ -5043,7 +5045,12 @@ public class ActivitiesEventsService implements com.raxim.myscoutee.domain.event
         Set<String> preChangeAssignedAudienceUserIds = definitionChange.changed()
                 ? activeSubEventResourceAudienceUserIds(sourceId)
                 : Set.of();
-        List<ActivityEvent> savedDocuments = activityEventsRepository.saveAll(List.of(baseRecord));
+        List<ActivityEvent> savedDocuments;
+        try {
+            savedDocuments = activityEventsRepository.saveAll(List.of(baseRecord));
+        } catch (org.springframework.dao.DuplicateKeyException conflict) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, null, conflict);
+        }
         if (contentModeration != null && !"DR".equals(baseRecord.getStatus()) && !Boolean.TRUE.equals(baseRecord.getGenerated())) {
             contentModeration.register("event", sourceId, baseRecord.getCreatorUserId(), baseRecord.getTitle(), baseRecord.getImageUrl());
         }
@@ -5108,7 +5115,6 @@ public class ActivitiesEventsService implements com.raxim.myscoutee.domain.event
                 baseRecord,
                 canonicalMembersSnapshot == null ? syncedMembersSnapshot : canonicalMembersSnapshot,
                 actorUserId);
-        String paymentSessionId = normalizeId(request.paymentSessionId());
         if (StringUtils.hasText(paymentSessionId)) {
             String bookingStartAtIso = request.nextSlot() != null && StringUtils.hasText(request.nextSlot().startAtIso())
                     ? request.nextSlot().startAtIso()
@@ -5118,9 +5124,9 @@ public class ActivitiesEventsService implements com.raxim.myscoutee.domain.event
                     : request.endAtIso();
             paymentService.recordEventJoin(
                     paymentSessionId,
-                    null,
+                    actorUserId,
                     sourceId,
-                    request.nextSlot() == null ? null : normalizeId(request.nextSlot().id()),
+                    paymentSlotId,
                     bookingStartAtIso,
                     bookingEndAtIso,
                     request.pricing() == null ? null : request.pricing().cancellationPolicy());
@@ -6819,14 +6825,13 @@ public class ActivitiesEventsService implements com.raxim.myscoutee.domain.event
             DiscoveryProfile creator,
             String actorUserId,
             String sourceId,
+            ActivityEvent existing,
             ActivitiesMembersService.OwnerMembersSnapshot syncedMembersSnapshot) {
         String ownerUserId = normalizeId(request.creatorUserId());
         if (!StringUtils.hasText(ownerUserId)) {
             ownerUserId = actorUserId;
         }
 
-        ActivityEvent existing = activityEventsRepository.findByOwnerUserIdAndSourceId(ownerUserId, sourceId)
-                .orElse(null);
         ActivityEvent document = existing == null ? new ActivityEvent() : cloneDocument(existing);
         document.setWorkspaceGroupId(creator.getWorkspaceGroupId());
         ActivityEvent publishedExisting = isPublishedEventManageUpdate(existing) ? existing : null;
@@ -6902,8 +6907,10 @@ public class ActivitiesEventsService implements com.raxim.myscoutee.domain.event
             return document;
         }
 
-        document.setId(resolveExistingId(ownerUserId, sourceId, existing));
-        document.setSyncKey(resolveExistingSyncKey(ownerUserId, sourceId, existing == null ? request.syncKey() : existing.getSyncKey()));
+        // Only new canonical documents compete for this _id. Owner copies keep their own IDs.
+        if (existing == null) document.setId("event:" + sourceId);
+        String syncKey = normalizeId(existing == null ? request.syncKey() : existing.getSyncKey());
+        document.setSyncKey(StringUtils.hasText(syncKey) ? syncKey : UUID.randomUUID().toString());
         document.setSourceId(sourceId);
         document.setOwnerUserId(ownerUserId);
         document.setAvatar(resolveCreatorInitials(request.creatorInitials(), creator, request.creatorName()));
@@ -8458,9 +8465,9 @@ public class ActivitiesEventsService implements com.raxim.myscoutee.domain.event
             String reason) {
     }
 
-    private record TournamentResultSummary(List<String> winnerUserIds, List<String> winnerNames) {
+    private record TournamentResultSummary(List<String> winnerUserIds, List<String> winnerNames, List<String> participants) {
         private static TournamentResultSummary empty() {
-            return new TournamentResultSummary(List.of(), List.of());
+            return new TournamentResultSummary(List.of(), List.of(), null);
         }
 
         private List<String> normalizedWinnerUserIds() {

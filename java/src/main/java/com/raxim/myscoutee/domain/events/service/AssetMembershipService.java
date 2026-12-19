@@ -112,5 +112,10 @@ public class AssetMembershipService implements AssetMemberships {
     private String safeText(String value) {
         return value == null ? "" : value.trim();
     }
-    @Override public void delete(MemberDirectory.Member member) { activityMembersRepository.deleteById(java.util.Objects.requireNonNull(member).getId()); }
+    @Override public boolean delete(MemberDirectory.Member member) {
+        Criteria snapshot = memberSnapshotCriteria(member);
+        if (snapshot == null) return false;
+        snapshot.and("managerGrantedByUserId").is(normalizeId(member.getManagerGrantedByUserId()));
+        return mongoTemplate.remove(Query.query(snapshot), ActivityMember.class).getDeletedCount() == 1;
+    }
 }

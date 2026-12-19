@@ -459,6 +459,36 @@ class ActivitiesEventLeaderboardServiceTest {
     }
 
     @Test
+    void scheduledRoundUsesItsOwnRoomAndScoresWithoutAViewer() {
+        var service = new ActivitiesEventLeaderboardService(activityEventsRepository, activitySubEventGroupsRepository,
+                activitySubEventStageRuntimeRepository, eventLeaderboardEntriesRepository, activitiesMembersService, accessControlService);
+        when(activityEventsRepository.findBySourceId("event-1")).thenReturn(List.of(eventRecord("event-1", "canonical")));
+        String group = "sub-1:group:1";
+        for (String winner : List.of("nova", "riley")) {
+            String owner = "event-1:slot:" + winner;
+            var score = new EventLeaderboardEntry();
+            score.setId("score-" + winner);
+            score.setEventId(owner);
+            score.setSubEventId("sub-1");
+            score.setGroupId(group);
+            score.setEntryType("score");
+            score.setMemberId(winner);
+            score.setScoreValue(7);
+            score.setCreatedAtIso("2026-07-22T17:24:59Z");
+            when(eventLeaderboardEntriesRepository.findByEventIdAndSubEventId(owner, "sub-1")).thenReturn(List.of(score));
+            when(activitiesMembersService.tournamentMembers(org.mockito.ArgumentMatchers.eq(owner), any(), any(),
+                    org.mockito.ArgumentMatchers.eq(true))).thenReturn(Map.of(group, Map.of(
+                            "nova", new StoredMemberState("accepted", "Nova"),
+                            "riley", new StoredMemberState("accepted", "Riley"))));
+
+            var round = service.queryTournamentState(owner, "sub-1");
+            assertThat(round.groups().getFirst().advancingMemberIds()).containsExactly(winner);
+            assertThat(round.groups().getFirst().members()).hasSize(2);
+        }
+        verify(activitiesMembersService, never()).queryMembers(anyString(), anyString(), any(Boolean.class), anyString(), anyString());
+    }
+
+    @Test
     void leaderboardKeepsAcceptedMembersBeforeCapacityPlaceholders() {
         ActivitiesEventLeaderboardService service = new ActivitiesEventLeaderboardService(
                 activityEventsRepository,

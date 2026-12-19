@@ -1334,7 +1334,7 @@ public class EventScheduler implements com.raxim.myscoutee.domain.events.api.Ran
                 String subEventId = normalizeId(subEvent.id());
 
                 activitiesEventLeaderboardService.materializeGeneratedGroups(eventId, subEventId);
-                EventLeaderboardStateDto state = activitiesEventLeaderboardService.queryState(eventId, subEventId);
+                EventLeaderboardStateDto state = activitiesEventLeaderboardService.queryTournamentState(eventId, subEventId);
 
                 if (state == null) {
                     logDiagnostic("score", eventId, subEventId, "Leaderboard state lookup returned no data.");
@@ -1667,7 +1667,7 @@ public class EventScheduler implements com.raxim.myscoutee.domain.events.api.Ran
         if (!StringUtils.hasText(previousStageId)) {
             return Set.of();
         }
-        EventLeaderboardStateDto previousState = activitiesEventLeaderboardService.queryState(eventId, previousStageId);
+        EventLeaderboardStateDto previousState = activitiesEventLeaderboardService.queryTournamentState(eventId, previousStageId);
         Set<String> advancingUserIds = resolveAdvancingUserIds(previousState);
         return advancingUserIds;
     }
@@ -1682,7 +1682,7 @@ public class EventScheduler implements com.raxim.myscoutee.domain.events.api.Ran
             if (!StringUtils.hasText(stageId)) {
                 continue;
             }
-            EventLeaderboardStateDto state = activitiesEventLeaderboardService.queryState(eventId, stageId);
+            EventLeaderboardStateDto state = activitiesEventLeaderboardService.queryTournamentState(eventId, stageId);
             userIds.addAll(resolveStageParticipantUserIds(state));
         }
         return userIds;

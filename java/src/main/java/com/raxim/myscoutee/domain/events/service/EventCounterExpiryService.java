@@ -580,7 +580,7 @@ public class EventCounterExpiryService {
         if (MEMBER_STATUS_PENDING.equals(normalized)) {
             return MEMBER_STATUS_PENDING;
         }
-        if (MEMBER_STATUS_DELETED.equals(normalized)) {
+        if (MEMBER_STATUS_DELETED.equals(normalized) || "removed".equals(normalized)) {
             return MEMBER_STATUS_DELETED;
         }
         if (MEMBER_STATUS_SUPPRESSED.equals(normalized)) {

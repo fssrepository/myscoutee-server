@@ -24,6 +24,13 @@ public final class AssetPaymentsEndpoint {
         return read(request, AssetPaymentsProtocol.Complete.class, AssetPaymentsProtocol::valid, command ->
                 com.raxim.myscoutee.domain.platform.api.JobGroupContext.call(command.scope().active(), command.scope().groupId(), () -> receipt(() -> owner.completeAssetPaymentReplacement(command.replacement(), command.successorUser(), command.eventId(), command.subEventId()))));
     }
+    @PostMapping(value = AssetPaymentsProtocol.MATCH, produces = "application/json")
+    public ResponseEntity<?> match(HttpServletRequest request) throws java.io.IOException {
+        return read(request, AssetPaymentsProtocol.Booking.class, AssetPaymentsProtocol::valid, command ->
+                com.raxim.myscoutee.domain.platform.api.JobGroupContext.call(command.scope().active(), command.scope().groupId(),
+                        () -> new AssetPaymentsProtocol.Decision(owner.matchesAssetBooking(
+                                command.session(), command.userId(), command.sourceId()))));
+    }
     @PostMapping(value = AssetPaymentsProtocol.BOOKING, produces = "application/json")
     public ResponseEntity<?> booking(HttpServletRequest request) throws java.io.IOException {
         return read(request, AssetPaymentsProtocol.Booking.class, AssetPaymentsProtocol::valid, command ->

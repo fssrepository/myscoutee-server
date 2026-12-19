@@ -61,13 +61,21 @@ public final class RemoteAssetPayments extends RemoteReadTransport implements As
             String start, String end, com.raxim.myscoutee.common.dto.SharedDtos.PricingCancellationPolicyDto policy) {
         recordAssetBooking(session, userId, sourceId, slot, start, end, policy, null, null);
     }
+    @Override public boolean matchesAssetBooking(String session, String userId, String sourceId) {
+        var command = new AssetPaymentsProtocol.Booking(AssetPaymentsProtocol.Scope.current(), session, userId, sourceId, null, null, null, null, null, null);
+        if (!AssetPaymentsProtocol.valid(command)) return false;
+        byte[] bytes = mapper.writeValueAsBytes(command);
+        if (bytes.length > AssetPaymentsProtocol.MAX_REQUEST_BYTES) return false;
+        return ownerExchange(AssetPaymentsProtocol.MATCH, bytes, new TypeReference<AssetPaymentsProtocol.Decision>() {},
+                "asset-payments.match", AssetPaymentsProtocol.MAX_RESPONSE_BYTES, value -> value.value() != null).value();
+    }
     private <T> T ownerExchange(String path, byte[] bytes, TypeReference<T> type, String operation, int limit,
             java.util.function.Predicate<T> valid) {
         try { return exchange(path, bytes, type, operation, limit, valid); }
         catch (RemoteReadException failure) {
             if (failure.status() >= 400 && failure.status() < 500 && "OWNER_REJECTED".equals(failure.remoteCode()))
                 throw new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatusCode.valueOf(failure.status()));
-            if (!AssetPaymentsProtocol.VALIDATE.equals(path)) throw new AssetPayments.OutcomeUnknown(failure);
+            if (!AssetPaymentsProtocol.VALIDATE.equals(path) && !AssetPaymentsProtocol.MATCH.equals(path)) throw new AssetPayments.OutcomeUnknown(failure);
             throw failure;
         }
     }

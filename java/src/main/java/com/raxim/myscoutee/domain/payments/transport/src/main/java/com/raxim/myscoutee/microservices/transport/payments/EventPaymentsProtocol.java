@@ -6,6 +6,7 @@ import static com.raxim.myscoutee.microservices.transport.common.ProtocolFields.
 import com.raxim.myscoutee.domain.payments.api.EventPayments;
 
 public final class EventPaymentsProtocol {
+    public static final String MATCH = "/_internal/v1/payments/event-payments/match";
     public static final String PAY = "/_internal/v1/payments/event-payments/pay";
     public static final String JOIN = "/_internal/v1/payments/event-payments/join";
     public static final String COMPLETE = "/_internal/v1/payments/event-payments/complete";
@@ -17,7 +18,7 @@ public final class EventPaymentsProtocol {
     public static final int MAX_REQUEST_BYTES = 2 * 1024 * 1024, MAX_RESPONSE_BYTES = 8 * 1024 * 1024;
     public static final String AUDIENCE = "payments:event-payments";
     private EventPaymentsProtocol() {}
-    public static String[] paths() { return new String[]{PAY, JOIN, COMPLETE, CANCEL, PENDING, FINALIZE, JOINED, PENDING_SOURCES}; }
+    public static String[] paths() { return new String[]{MATCH, PAY, JOIN, COMPLETE, CANCEL, PENDING, FINALIZE, JOINED, PENDING_SOURCES}; }
     public record Error(String code) {}
     public record Scope(Boolean active, String groupId) {
         public static Scope current() { return new Scope(com.raxim.myscoutee.domain.platform.api.JobGroupContext.isActive(), com.raxim.myscoutee.domain.platform.api.JobGroupContext.groupId()); }

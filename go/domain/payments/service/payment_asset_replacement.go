@@ -41,6 +41,9 @@ func ValidateAssetPaymentReplacement(ctx context.Context, db *mongo.Database, pr
 		return pair, 409
 	}
 	for k, expected := range map[string]string{"contextEventId": event, "contextSubEventId": stage} {
+		if value := text(current, k); expected != "" && value != "" && value != expected {
+			return pair, 409
+		}
 		if value := text(old, k); expected != "" && value != "" && value != expected {
 			return pair, 409
 		}
@@ -73,25 +76,33 @@ func (pair AssetPaymentReplacement) Complete(ctx context.Context, db *mongo.Data
 		return code
 	}
 	now := util.ISO(time.Now())
-	next["predecessorPaymentId"], next["contextEventId"], next["contextSubEventId"] = pair.Predecessor, event, stage
-	next["bookingStatus"] = "joined"
-	next["joinedAtIso"] = cmp.Or(text(next, "joinedAtIso"), now)
-	next["refundStatus"] = cmp.Or(text(next, "refundStatus"), "none")
-	profile, err := paymentProfile(ctx, db, next)
-	if err != nil {
-		return 503
+	prev, following := text(next, "predecessorPaymentId"), text(old, "successorPaymentId")
+	if text(next, "userId") != actor || prev != "" && prev != pair.Predecessor || following != "" && following != pair.Successor {
+		return 409
 	}
-	if code = savePayment(ctx, db, profile, next, true); code != 200 {
-		return code
+	if prev == "" {
+		next["predecessorPaymentId"], next["contextEventId"], next["contextSubEventId"] = pair.Predecessor, event, stage
+		next["bookingStatus"] = "joined"
+		next["joinedAtIso"] = cmp.Or(text(next, "joinedAtIso"), now)
+		next["refundStatus"] = cmp.Or(text(next, "refundStatus"), "none")
+		profile, err := paymentProfile(ctx, db, next)
+		if err != nil {
+			return 503
+		}
+		if code = savePayment(ctx, db, profile, next, true); code != 200 {
+			return code
+		}
 	}
-	old["successorPaymentId"] = pair.Successor
-	old["refundRequestStatus"], old["refundReviewedAtIso"], old["refundReviewedByUserId"] = "approved", now, actor
-	profile, err = paymentProfile(ctx, db, old)
-	if err != nil {
-		return 503
-	}
-	if code = savePayment(ctx, db, profile, old, true); code != 200 {
-		return code
+	if following == "" {
+		old["successorPaymentId"] = pair.Successor
+		old["refundRequestStatus"], old["refundReviewedAtIso"], old["refundReviewedByUserId"] = "approved", now, actor
+		profile, err := paymentProfile(ctx, db, old)
+		if err != nil {
+			return 503
+		}
+		if code = savePayment(ctx, db, profile, old, true); code != 200 {
+			return code
+		}
 	}
 	if text(old, "refundStatus") == "full" {
 		_, code = saveRefundHistory(ctx, db, old)

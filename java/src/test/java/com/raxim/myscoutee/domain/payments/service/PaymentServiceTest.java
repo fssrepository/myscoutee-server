@@ -453,6 +453,30 @@ class PaymentServiceTest {
     }
 
     @Test
+    void bookingRequiresTheOriginalPayerSourceAndEventSlotEvenOnRetry() {
+        Map<String, Payment> sessions = new HashMap<>();
+        PaymentService service = paymentService(inMemoryRepository(sessions), false, new RecordingPaymentProcessor("stripe"));
+        Payment payment = new Payment();
+        payment.setId("payment");
+        payment.setCheckoutSessionId("checkout");
+        payment.setUserId("payer");
+        payment.setSourceId("event");
+        payment.setSlotSourceId("slot");
+        savePayment(sessions, payment);
+
+        assertThat(service.matchesEventBooking("checkout", "payer", "event", "slot")).isTrue();
+        assertThat(service.matchesEventBooking("checkout", "payer", "event", null)).isFalse();
+        assertThat(service.matchesEventBooking("checkout", "payer", "other", "slot")).isFalse();
+        assertThat(service.matchesAssetBooking("checkout", "other", "event")).isFalse();
+        assertThatThrownBy(() -> service.recordAssetBooking("checkout", "other", "asset", null, null, null, null))
+                .isInstanceOf(ResponseStatusException.class);
+        assertThatThrownBy(() -> service.recordEventJoin("checkout", null, "other", null, null, null, null))
+                .isInstanceOf(ResponseStatusException.class);
+        assertThat(service.matchesEventBooking("checkout", "payer", "event", "slot")).isTrue();
+        assertThat(payment.getBookingStatus()).isNull();
+    }
+
+    @Test
     void paymentAuditUsesTheExactPersistedSessionAmountAndRejectsMismatchedScope() {
         Map<String, Payment> paymentsBySession = new HashMap<>();
         PaymentsRepository repository = inMemoryRepository(paymentsBySession);
@@ -612,7 +636,57 @@ class PaymentServiceTest {
     }
 
     @Test
-    void cancelAuthorizedBookingKeepsTheGatewayAuthorizationForDurableReleaseInsteadOfInventingARefund() {
+    void cancellationReleasesARealHoldOnceWithoutReportingACapturedRefund() {
+        Map<String, Payment> sessions = new HashMap<>();
+        RecordingPaymentProcessor provider = new RecordingPaymentProcessor("stripe");
+        PaymentService service = paymentService(inMemoryRepository(sessions), true, provider);
+        Payment payment = joinedPayment("session", "gateway", "u", "asset", null, null);
+        payment.setId("hold");
+        payment.setAuditKind("payment");
+        payment.setCurrency("HUF");
+        payment.setGatewayAuthorizationId("authorization");
+        payment.setStatus("authorized");
+        savePayment(sessions, payment);
+
+        service.cancelAssetBooking("session", null, null);
+        service.cancelAssetBooking("session", null, null);
+        assertThat(provider.releaseCalls()).isOne();
+        assertThat(provider.refundCalls()).isZero();
+        assertThat(payment.getStatus()).isEqualTo("released");
+        assertThat(payment.getBookingStatus()).isEqualTo("cancelled");
+        assertThat(payment.getRefundedAmount()).isNull();
+        assertThat(payment.getRefundNote()).isNull();
+        assertThat(payment.getAccountedSpentAmount()).isEqualTo(0d);
+    }
+
+    @Test
+    void cancellationFinishesThePersistedRefundAndOnlyReturnsTheOutstandingDifference() {
+        Map<String, Payment> sessions = new HashMap<>();
+        RecordingPaymentProcessor provider = new RecordingPaymentProcessor("stripe");
+        PaymentService service = paymentService(inMemoryRepository(sessions), true, provider);
+        Payment payment = joinedPayment("session", "gateway", "u", "asset",
+                Instant.now().plus(Duration.ofDays(3)).toString(), new PricingCancellationPolicyDto(true,
+                        List.of(new PricingCancellationRuleDto("half", "days", 1, "percent", 50d))));
+        payment.setId("capture");
+        payment.setGatewayAuthorizationId("authorization");
+        payment.setStatus("captured");
+        payment.setGatewayRefundOperationKey("refund-request:capture:2000");
+        payment.setGatewayRefundAmount(20d);
+        payment.setGatewayRefundTargetAmount(20d);
+        payment.setGatewayRefundId("receipt");
+        payment.setGatewayRefundStatus("succeeded");
+        savePayment(sessions, payment);
+
+        service.cancelAssetBooking("session", null, null);
+        service.cancelAssetBooking("session", null, null);
+        assertThat(provider.refundCalls()).isOne();
+        assertThat(payment.getGatewayRefundAmount()).isEqualTo(30d);
+        assertThat(payment.getRefundedAmount()).isEqualTo(50d);
+        assertThat(payment.getBookingStatus()).isEqualTo("cancelled");
+    }
+
+    @Test
+    void cancelAuthorizedBookingWithoutGatewayReferenceKeepsTheHoldPending() {
         Map<String, Payment> paymentsBySession = new HashMap<>();
         PaymentsRepository repository = inMemoryRepository(paymentsBySession);
         PaymentService service = paymentService(repository, true, new RecordingPaymentProcessor("stripe"));
@@ -778,6 +852,7 @@ class PaymentServiceTest {
                 "asset-1",
                 "event-1",
                 "subevent-1");
+        service.completeAssetPaymentReplacement(replacement, "new-manager", "event-1", "subevent-1");
         service.completeAssetPaymentReplacement(replacement, "new-manager", "event-1", "subevent-1");
 
         assertThat(successor.getPredecessorPaymentId()).isEqualTo("old-payment");

@@ -114,12 +114,30 @@ async fn manager<const REVOKE: bool>(
     })
 }
 
+fn calendar_owner(a: &Authenticated) -> &str {
+    let actor = &a.principal.actor;
+    actor
+        .identity
+        .as_ref()
+        .filter(|p| p.user_id == actor.user_id)
+        .map(|p| p.account_user_id.trim())
+        .filter(|id| !id.is_empty())
+        .or_else(|| {
+            a.principal
+                .user
+                .as_ref()
+                .map(asset_account)
+                .filter(|id| !id.is_empty())
+        })
+        .unwrap_or(&actor.user_id)
+}
+
 async fn availability(
     a: Authenticated,
     Path(asset): Path<String>,
     Query(q): Query<AssetAvailabilityQuery>,
 ) -> Result<Json<AssetOccupancyPage<AssetOccupancyRow>>, StatusCode> {
-    load_occupancy(&a.db, &a.principal.actor.user_id, asset.trim(), &q)
+    load_occupancy(&a.db, calendar_owner(&a), asset.trim(), &q)
         .await
         .map(Json)
         .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)
@@ -129,7 +147,7 @@ async fn availability_stats(
     Path(asset): Path<String>,
     Query(q): Query<AssetAvailabilityQuery>,
 ) -> Result<Json<AssetOccupancyPage<AssetOccupancyStat>>, StatusCode> {
-    load_occupancy_stats(&a.db, &a.principal.actor.user_id, asset.trim(), &q)
+    load_occupancy_stats(&a.db, calendar_owner(&a), asset.trim(), &q)
         .await
         .map(Json)
         .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)

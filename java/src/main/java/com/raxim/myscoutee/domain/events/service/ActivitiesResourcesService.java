@@ -625,8 +625,7 @@ public class ActivitiesResourcesService implements com.raxim.myscoutee.domain.ev
                 AssetCatalog.TYPE_SUPPLIES);
         List<SupplyContributionAddition> addedSupplyContributions = addedSupplyContributions(current, next);
         List<SupplyContributionRemoval> removedSupplyContributions = removedSupplyContributions(current, next);
-        List<AssetAssignmentRemoval> removedAssetAssignments = removedAssetAssignments(current, next);
-        requireManagedAssetRemovals(current, removedAssetAssignments, actorUserId);
+        List<AssetAssignmentRemoval> removedAssetAssignments = removedAssetAssignments(current, next, safeText(actorUserId));
         boolean resourceBecameEmpty = current != null && referencedAssetIds(next).isEmpty();
         Map<String, SubEventResourceMetricDto> metricsByType = resourceMetricsByType(next, eligibleAssets);
         next.setResourceMetricsByType(toResourceMetricRecords(metricsByType));
@@ -718,79 +717,70 @@ public class ActivitiesResourcesService implements com.raxim.myscoutee.domain.ev
     private List<AssetAssignmentRemoval> removedAssetAssignments(
             ActivitySubEventResource previous,
             ActivitySubEventResource next) {
+        return removedAssetAssignments(previous, next, null);
+    }
+
+    private List<AssetAssignmentRemoval> removedAssetAssignments(
+            ActivitySubEventResource previous, ActivitySubEventResource next, String replacementActor) {
         List<AssetAssignmentRemoval> removals = new ArrayList<>();
         for (String type : List.of(
                 AssetCatalog.TYPE_TRANSPORT,
                 AssetCatalog.TYPE_ACCOMMODATION,
                 AssetCatalog.TYPE_SUPPLIES)) {
-            Set<String> removedIds = assignmentIds(previous, type);
-            removedIds.removeAll(assignmentIds(next, type));
-            removedIds.forEach(assetId -> removals.add(new AssetAssignmentRemoval(assetId, type)));
+            Set<String> kept = assignmentIds(next, type);
+            for (String assetId : assignmentIds(previous, type)) {
+                if (kept.contains(assetId)) {
+                    // A takeover uses transferScopedAssetManager with the expected current manager.
+                    if (replacementActor != null && !assignmentManager(previous, type, assetId)
+                            .equals(assignmentManager(next, type, assetId))) {
+                        throw new ResponseStatusException(HttpStatus.CONFLICT);
+                    }
+                    continue;
+                }
+                if (replacementActor != null && (!StringUtils.hasText(replacementActor)
+                        || !replacementActor.equals(assignmentManager(previous, type, assetId)))) {
+                    throw new ResponseStatusException(
+                            HttpStatus.FORBIDDEN,
+                            "Only the current Asset assignment manager can remove this Asset.");
+                }
+                removals.add(new AssetAssignmentRemoval(assetId, type));
+            }
         }
         return removals;
     }
 
-    private void requireManagedAssetRemovals(
-            ActivitySubEventResource current,
-            List<AssetAssignmentRemoval> removals,
-            String actorUserId) {
-        String normalizedActorUserId = normalizeId(actorUserId);
-        if (current == null || removals == null || removals.isEmpty()) {
-            return;
-        }
-        for (AssetAssignmentRemoval removal : removals) {
-            Map<String, SubEventAssignedAssetSettingsRecord> settingsByAssetId =
-                    current.getAssetSettingsByType() == null
-                            ? null
-                            : current.getAssetSettingsByType().get(removal.resourceType());
-            SubEventAssignedAssetSettingsRecord settings = settingsByAssetId == null
-                    ? null
-                    : settingsByAssetId.get(removal.assetId());
-            String managerUserId = resolveManagedUserId(settings, current.getAssetOwnerUserId());
-            if (!StringUtils.hasText(normalizedActorUserId)
-                    || !normalizedActorUserId.equals(managerUserId)) {
-                throw new ResponseStatusException(
-                        HttpStatus.FORBIDDEN,
-                        "Only the current Asset assignment manager can remove this Asset.");
-            }
-        }
+    private String assignmentManager(ActivitySubEventResource resource, String type, String assetId) {
+        var settings = resource.getAssetSettingsByType() == null ? null : resource.getAssetSettingsByType().get(type);
+        return resolveManagedUserId(settings == null ? null : settings.get(assetId), resource.getAssetOwnerUserId());
     }
 
     private List<SupplyContributionAddition> addedSupplyContributions(
             ActivitySubEventResource previous,
             ActivitySubEventResource next) {
-        Map<String, Set<String>> previousEntryIdsByAsset = new LinkedHashMap<>();
-        if (previous != null && previous.getSupplyContributionEntriesByAssetId() != null) {
-            previous.getSupplyContributionEntriesByAssetId().forEach((rawAssetId, entries) -> {
-                String assetId = normalizeId(rawAssetId);
-                if (!StringUtils.hasText(assetId)) {
-                    return;
-                }
-                Set<String> entryIds = (entries == null ? List.<SubEventSupplyContributionEntryRecord>of() : entries)
-                        .stream()
-                        .filter(Objects::nonNull)
-                        .map(SubEventSupplyContributionEntryRecord::id)
-                        .map(this::normalizeId)
-                        .filter(StringUtils::hasText)
-                        .collect(LinkedHashSet::new, Set::add, Set::addAll);
-                previousEntryIdsByAsset.put(assetId, entryIds);
-            });
-        }
         List<SupplyContributionAddition> additions = new ArrayList<>();
         if (next == null || next.getSupplyContributionEntriesByAssetId() == null) {
             return additions;
         }
         next.getSupplyContributionEntriesByAssetId().forEach((rawAssetId, entries) -> {
             String assetId = normalizeId(rawAssetId);
-            Set<String> previousEntryIds = previousEntryIdsByAsset.getOrDefault(assetId, Set.of());
+            var stored = previous == null || previous.getSupplyContributionEntriesByAssetId() == null
+                    ? null : previous.getSupplyContributionEntriesByAssetId().get(assetId);
+            Map<String, String> contributors = new LinkedHashMap<>();
+            if (stored != null) {
+                for (var item : stored) {
+                    if (item != null) contributors.put(normalizeId(item.id()), safeText(item.userId()));
+                }
+            }
             for (SubEventSupplyContributionEntryRecord entry : entries == null
                     ? List.<SubEventSupplyContributionEntryRecord>of()
                     : entries) {
                 String entryId = normalizeId(entry == null ? null : entry.id());
-                if (StringUtils.hasText(assetId)
-                        && StringUtils.hasText(entryId)
-                        && !previousEntryIds.contains(entryId)
-                        && normalizeCount(entry.quantity()) > 0) {
+                if (!StringUtils.hasText(assetId) || !StringUtils.hasText(entryId)) continue;
+                String contributor = contributors.get(entryId);
+                if (contributor != null && !contributor.equals(normalizeId(entry.userId()))) {
+                    throw new ResponseStatusException(HttpStatus.CONFLICT);
+                }
+                if (contributor == null && normalizeCount(entry.quantity()) > 0) {
                     additions.add(new SupplyContributionAddition(
                             assetId,
                             entryId,

@@ -7,6 +7,7 @@ import org.springframework.data.mongodb.core.MongoTemplate;
 import org.springframework.data.mongodb.core.query.*;
 import com.raxim.myscoutee.common.config.mongo.ScheduledMongoSessionRunner;
 import com.raxim.myscoutee.domain.assets.document.Asset;
+import com.raxim.myscoutee.domain.assets.document.AssetRequest;
 import com.raxim.myscoutee.domain.accounts.api.ActivityCounters;
 import com.raxim.myscoutee.domain.affinity.api.AffinityStatusChanges;
 import com.raxim.myscoutee.domain.chat.api.AttachmentLifecycle;
@@ -29,11 +30,20 @@ public class AssetLifecycleWork {
         this.notifications = notifications; this.affinity = affinity; this.counters = counters;
     }
     public void prepare(Asset next, String actor, boolean available, String reason, NotificationIntent notification, String... counterUsers) {
+        prepare(next, actor, available, reason, notification, counterUsers, null);
+    }
+
+    public void prepareTakeOver(Asset next, String actor, NotificationIntent notification, String previousOwner) {
+        prepare(next, actor, true, null, notification, new String[]{previousOwner, actor}, previousOwner);
+    }
+
+    private void prepare(Asset next, String actor, boolean available, String reason, NotificationIntent notification,
+                         String[] counterUsers, String previousOwner) {
         var pending = new ArrayList<>(next.getLifecycleWork());
         if (pending.size() >= 32) throw new org.springframework.web.server.ResponseStatusException(
                 org.springframework.http.HttpStatus.SERVICE_UNAVAILABLE, "Asset lifecycle delivery is pending.");
         pending.add(new AssetLifecycleWorkDto(UUID.randomUUID().toString(), next.getVersion() == null ? 0 : next.getVersion() + 1,
-                actor, available, reason, notification, Arrays.stream(counterUsers).filter(Objects::nonNull).distinct().toList()));
+                actor, available, reason, notification, Arrays.stream(counterUsers).filter(Objects::nonNull).distinct().toList(), previousOwner, false));
         next.setLifecycleWork(pending);
     }
     @jakarta.annotation.PostConstruct
@@ -48,9 +58,14 @@ public class AssetLifecycleWork {
         if (asset == null) return;
         for (var work : asset.getLifecycleWork()) {
             JobGroupContext.run(asset.getWorkspaceGroupId(), () -> {
+                if (work.previousOwnerUserId() != null) {
+                    mongo.updateMulti(Query.query(Criteria.where("assetId").is(asset.getAssetId())
+                                    .and("ownerUserId").is(work.previousOwnerUserId())),
+                            new Update().set("ownerUserId", work.actor()), AssetRequest.class);
+                }
                 attachments.project(new AttachmentLifecycle.Projection("asset", asset.getAssetId(), work.revision(), work.available(), work.reason()));
                 if (work.notification() != null) notifications.enqueueOnce("asset-lifecycle:" + work.id(), work.notification());
-                affinity.enqueueAssetChanged(asset.getAssetId(), work.actor());
+                if (!Boolean.TRUE.equals(work.profileStatus())) affinity.enqueueAssetChanged(asset.getAssetId(), work.actor());
                 for (String user : work.counterUsers()) counters.refreshAssetCountersForUser(user);
                 mongo.updateFirst(Query.query(Criteria.where("_id").is(asset.getId()).and("lifecycleWork.id").is(work.id())),
                         new Update().pull("lifecycleWork", new org.bson.Document("id", work.id())).inc("version", 1L), Asset.class);

@@ -104,6 +104,11 @@ func projectAssetRequests(ctx context.Context, db *mongo.Database, before, asset
 	return err
 }
 
+func removedAssetMember(member bson.M) bool {
+	status := text(member, "status")
+	return status == "removed" || status == "deleted"
+}
+
 func deletedRequest(req bson.M) bool {
 	status := text(req, "status")
 	return strings.EqualFold(status, "D") || strings.EqualFold(status, "deleted")
@@ -365,7 +370,7 @@ func SyncRequestsFromMembers(ctx context.Context, db *mongo.Database, current bs
 		next := prior
 		if !deletedRequest(prior) && text(prior, "requestKind") != "manual" && member != nil {
 			updated[uid] = true
-			if text(member, "status") == "deleted" {
+			if removedAssetMember(member) {
 				next = maps.Clone(prior)
 				next["status"] = "D"
 			} else {
@@ -375,7 +380,7 @@ func SyncRequestsFromMembers(ctx context.Context, db *mongo.Database, current bs
 		requests = append(requests, next)
 	}
 	for _, uid := range ids[1:] {
-		if !updated[uid] && text(byUser[uid], "status") != "deleted" {
+		if !updated[uid] && !removedAssetMember(byUser[uid]) {
 			requests = append(requests, memberRequest(byUser[uid], nil, profiles[uid], now))
 		}
 	}

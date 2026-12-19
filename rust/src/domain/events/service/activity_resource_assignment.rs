@@ -1,9 +1,9 @@
 use super::{
     activities_members::{member_id, refresh_event_members, text},
     activities_resources::{
-        authorization_event_id, filter_resource_assets, notify_assignment_removals,
-        referenced_asset_ids, removed_assignments, require_resource_group_member, resource_access,
-        resource_details, resource_event, resource_metrics, resource_participants, resource_scope,
+        assignment_removals, authorization_event_id, filter_resource_assets, notify_removed_assets,
+        referenced_asset_ids, require_resource_group_member, resource_access, resource_details,
+        resource_event, resource_manager, resource_metrics, resource_participants, resource_scope,
         take_child, update_resource_counters, write_resource_snapshot,
     },
     member_directory::profiles,
@@ -172,23 +172,20 @@ pub async fn replace(
         .filter(|(id, _)| eligible.contains(id))
         .collect();
     record.insert("supplyContributionEntriesByAssetId", supplies);
-    let before = previous
-        .get_document("assetAssignmentIds")
-        .cloned()
-        .unwrap_or_default();
-    let mut ended = Vec::new();
-    for (id, kind) in removed_assignments(&record, &before) {
-        let manager = previous
-            .get_document("assetSettingsByType")
-            .and_then(|d| d.get_document(kind))
-            .and_then(|d| d.get_document(&id))
-            .ok()
-            .and_then(|d| first_non_blank([text(d, "addedByUserId")]))
-            .unwrap_or(target);
-        if actor != manager {
+    let (removed, valid) = match previous.get_document("assetAssignmentIds") {
+        Ok(before) => assignment_removals(&record, before, Some(&previous)),
+        Err(_) => (Vec::new(), true),
+    };
+    if !valid {
+        return Err(StatusCode::CONFLICT);
+    }
+    let changes = supply_changes(&previous, &record)?;
+    let mut ended = Vec::with_capacity(removed.len());
+    for (id, kind) in &removed {
+        if actor != resource_manager(&previous, kind, id) {
             return Err(StatusCode::FORBIDDEN);
         }
-        ended.push(id);
+        ended.push(id.clone());
     }
     let existing = !previous.is_empty();
     if existing {
@@ -231,10 +228,10 @@ pub async fn replace(
     let totals = update_resource_counters(db, owner, sub)
         .await
         .map_err(storage)?;
-    notify_supplies(db, outbox, &previous, &record, actor, &titles)
+    notify_supplies(db, outbox, changes, &record, actor, &titles)
         .await
         .map_err(storage)?;
-    notify_assignment_removals(db, outbox, &record, &before, actor, &now)
+    notify_removed_assets(db, outbox, &record, removed, actor, &now)
         .await
         .map_err(storage)?;
     if !ended.is_empty() {
@@ -269,7 +266,7 @@ struct SupplyNotice {
     quantity: i64,
 }
 
-fn supply_changes(before: &Document, after: &Document) -> Vec<SupplyNotice> {
+fn supply_changes(before: &Document, after: &Document) -> Result<Vec<SupplyNotice>, StatusCode> {
     let mut changes = Vec::new();
     let assigned = |row: &Document| {
         row.get_document("assetAssignmentIds")
@@ -288,16 +285,17 @@ fn supply_changes(before: &Document, after: &Document) -> Vec<SupplyNotice> {
     let key = "supplyContributionEntriesByAssetId";
     for (from, to, action) in [(before, after, "added"), (after, before, "removed")] {
         for (asset, raw) in entries(to, key) {
-            let previous: HashSet<_> = from
+            let previous: HashMap<_, _> = from
                 .get_document(key)
                 .and_then(|m| m.get_array(asset))
                 .into_iter()
                 .flatten()
                 .filter_map(Bson::as_document)
                 .map(|d| {
-                    first_non_blank([text(d, "id")])
+                    let id = first_non_blank([text(d, "id")])
                         .map(str::to_owned)
-                        .unwrap_or_else(|| member_id(d))
+                        .unwrap_or_else(|| member_id(d));
+                    (id, text(d, "userId"))
                 })
                 .collect();
             for row in raw
@@ -307,7 +305,11 @@ fn supply_changes(before: &Document, after: &Document) -> Vec<SupplyNotice> {
                 .filter_map(Bson::as_document)
             {
                 let item = resource_contribution(row);
-                if !item.id.is_empty() && item.quantity > 0 && !previous.contains(&item.id) {
+                if let Some(&contributor) = previous.get(&item.id) {
+                    if contributor != item.user_id {
+                        return Err(StatusCode::CONFLICT);
+                    }
+                } else if !item.id.is_empty() && item.quantity > 0 {
                     changes.push(SupplyNotice {
                         asset: asset.to_owned(),
                         entry: item.id,
@@ -319,18 +321,17 @@ fn supply_changes(before: &Document, after: &Document) -> Vec<SupplyNotice> {
             }
         }
     }
-    changes
+    Ok(changes)
 }
 
 async fn notify_supplies(
     db: &Database,
     outbox: &impl NotificationDelivery,
-    before: &Document,
+    changes: Vec<SupplyNotice>,
     after: &Document,
     actor: &str,
     titles: &HashMap<String, String>,
 ) -> mongodb::error::Result<()> {
-    let changes = supply_changes(before, after);
     if changes.is_empty() {
         return Ok(());
     }
@@ -411,4 +412,30 @@ async fn notify_supplies(
             .map_err(|e| mongodb::error::Error::custom(e.to_string()))?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn retained_resource_identities() {
+        let state = |manager: &str, user: &str| {
+            doc! {
+                "assetOwnerUserId":"owner",
+                "assetAssignmentIds":{"Supplies":["asset"]},
+                "assetSettingsByType":{"Supplies":{"asset":{"addedByUserId":manager}}},
+                "supplyContributionEntriesByAssetId":{"asset":[{"_id":"entry","userId":user,"quantity":2}]}
+            }
+        };
+        let stored = state("manager", "contributor");
+        let before = stored.get_document("assetAssignmentIds").unwrap();
+        let (_, valid) = assignment_removals(&state("other", "contributor"), before, Some(&stored));
+        assert!(!valid);
+        assert!(matches!(
+            supply_changes(&stored, &state("manager", "other")),
+            Err(StatusCode::CONFLICT)
+        ));
+        assert!(supply_changes(&stored, &stored).unwrap().is_empty());
+    }
 }

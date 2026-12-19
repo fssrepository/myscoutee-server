@@ -213,6 +213,31 @@ func planRefund(row bson.M, amount float64) {
 	row["gatewayRefundAmount"] = price.RoundMoney(amount - paymentAmount(row, "refundedAmount"))
 	row["gatewayRefundTargetAmount"] = amount
 }
+func settleAuthorization(ctx context.Context, db *mongo.Database, user, current bson.M, demo bool, amount float64, operation string) (bson.M, int) {
+	authID, provider := text(current, "gatewayAuthorizationId"), text(current, "provider")
+	g, code := resolveGateway(ctx, db, demo, provider, false)
+	if code != 200 {
+		return nil, code
+	}
+	key := operation + ":" + paymentID(current)
+	action := "cancel"
+	var capture *float64
+	if paid := paymentAmount(current, "amount"); amount < paid {
+		action = "capture"
+		capture = new(price.RoundMoney(paid - amount))
+	}
+	var result authorizationResult
+	if provider == "stripe" {
+		result, code = g.stripeIntent(ctx, "", authID, action, key, capture)
+	} else {
+		result, code = g.barionAuthorization(ctx, authID, action, key, capture)
+	}
+	if code != 200 {
+		return nil, code
+	}
+	transition, code := applyGatewayAuthorization(ctx, db, user, text(current, "checkoutSessionId"), result, "operation:"+key)
+	return transition.payment, code
+}
 func approvePolicyRefund(ctx context.Context, db *mongo.Database, demo bool, id, at string, requested float64, currency, rule, note string) (bson.M, int) {
 	current, status := paymentRecord(ctx, db, id)
 	if status != 200 {
@@ -251,27 +276,7 @@ func approvePolicyRefund(ctx context.Context, db *mongo.Database, demo bool, id,
 	if authID != "" && provider != "cash" && provider != "bank-transfer" && provider != "dummy" {
 		switch text(current, "status") {
 		case "authorized":
-			g, code := resolveGateway(ctx, db, demo, provider, false)
-			if code != 200 {
-				return nil, code
-			}
-			key := "refund-request:" + id
-			action := "cancel"
-			var capture *float64
-			if amount < paid {
-				action = "capture"
-				capture = new(price.RoundMoney(paid - amount))
-			}
-			var result authorizationResult
-			if provider == "stripe" {
-				result, status = g.stripeIntent(ctx, "", authID, action, key, capture)
-			} else {
-				result, status = g.barionAuthorization(ctx, authID, action, key, capture)
-			}
-			if status != 200 {
-				return nil, status
-			}
-			if _, status = applyGatewayAuthorization(ctx, db, user, text(current, "checkoutSessionId"), result, "operation:"+key); status != 200 {
+			if _, status = settleAuthorization(ctx, db, user, current, demo, amount, "refund-request"); status != 200 {
 				return nil, status
 			}
 		case "captured", "partially_refunded", "refunded":
@@ -282,9 +287,7 @@ func approvePolicyRefund(ctx context.Context, db *mongo.Database, demo bool, id,
 			if status = persistPayment(ctx, db, current, true); status != 200 {
 				return nil, status
 			}
-			if _, status = finishCapturedRefund(ctx, db, user, demo, current, at); status != 200 {
-				return nil, status
-			}
+			return finishCapturedRefund(ctx, db, user, demo, current, at)
 		}
 	}
 	current, status = paymentRecord(ctx, db, id)
@@ -478,16 +481,29 @@ func notifyRefund(ctx context.Context, db *mongo.Database, outbox notify.Notific
 	return err
 }
 
-// The Java booking cancellation records the policy result locally.
-// Gateway reversals are handled separately by the event cancellation worker.
-func cancelBooking(ctx context.Context, db *mongo.Database, user, payment bson.M, start string, policy any) int {
+func cancelBooking(ctx context.Context, db *mongo.Database, user, payment bson.M, start string, policy any, demo bool) int {
 	if payment == nil || payment["bookingStatus"] == "cancelled" || payment["refundStatus"] == "full" {
 		return 200
 	}
 	now := util.ISO(time.Now())
-	payment["bookingStatus"], payment["cancelledAtIso"] = "cancelled", now
-	if payment["status"] == "authorized" {
-		payment["refundStatus"], payment["refundedAmount"], payment["refundedAtIso"], payment["refundRuleId"], payment["refundNote"] = "none", nil, nil, nil, "Authorization release pending."
+	provider := text(payment, "provider")
+	online := provider != "dummy" && provider != "cash" && provider != "bank-transfer"
+	if payment["status"] == "authorized" && online && text(payment, "gatewayAuthorizationId") != "" {
+		var code int
+		payment, code = settleAuthorization(ctx, db, user, payment, demo, paymentAmount(payment, "amount"), "cancel-booking")
+		if code != 200 {
+			return code
+		}
+		if payment["status"] != "released" {
+			return 502
+		}
+	}
+	if payment["status"] == "authorized" || payment["status"] == "released" {
+		payment["bookingStatus"], payment["cancelledAtIso"] = "cancelled", now
+		payment["refundStatus"], payment["refundedAmount"], payment["refundedAtIso"], payment["refundRuleId"], payment["refundNote"] = "none", nil, nil, nil, nil
+		if payment["status"] == "authorized" {
+			payment["refundNote"] = "Authorization release pending."
+		}
 		return savePayment(ctx, db, user, payment, true)
 	}
 	input := maps.Clone(payment)
@@ -525,21 +541,27 @@ func cancelBooking(ctx context.Context, db *mongo.Database, user, payment bson.M
 	} else if preview.noPolicy {
 		note = "No cancellation reimbursement policy was active for this booking."
 	}
-	var rule any
-	if preview.RuleID != nil {
-		rule = *preview.RuleID
+	target := max(amount, paymentAmount(payment, "gatewayRefundTargetAmount"))
+	if target > 0 {
+		if online && (payment["status"] == "captured" || payment["status"] == "partially_refunded") && text(payment, "gatewayAuthorizationId") == "" {
+			return 409
+		}
+		var code int
+		rule := ""
+		if preview.RuleID != nil {
+			rule = *preview.RuleID
+		}
+		payment, code = approvePolicyRefund(ctx, db, demo, paymentID(payment), now, target, preview.Currency, rule, note)
+		if code != 200 {
+			return code
+		}
+	} else if paymentAmount(payment, "refundedAmount") == 0 {
+		payment["refundedAmount"], payment["refundCurrency"], payment["refundRuleId"], payment["refundNote"], payment["refundStatus"] = amount, preview.Currency, preview.RuleID, note, preview.Status
 	}
-	payment["refundedAmount"], payment["refundCurrency"], payment["refundRuleId"], payment["refundNote"], payment["refundStatus"] = amount, preview.Currency, rule, note, preview.Status
-	if amount > 0 {
-		payment["refundedAtIso"] = now
-	}
-	if code := savePayment(ctx, db, user, payment, true); code != 200 || amount <= 0 {
-		return code
-	}
-	_, code := saveRefundHistory(ctx, db, payment)
-	return code
+	payment["bookingStatus"], payment["cancelledAtIso"] = "cancelled", now
+	return savePayment(ctx, db, user, payment, true)
 }
-func CancelEventBooking(ctx context.Context, db *mongo.Database, user, event bson.M, slot string) int {
+func CancelEventBooking(ctx context.Context, db *mongo.Database, user, event bson.M, slot string, demo bool) int {
 	uid := text(user, "userId")
 	if uid == text(event, "creatorUserId") {
 		return 200
@@ -560,5 +582,5 @@ func CancelEventBooking(ctx context.Context, db *mongo.Database, user, event bso
 		start = cmp.Or(text(row, "startAtIso"), start)
 	}
 	pricing, _ := event["pricing"].(bson.M)
-	return cancelBooking(ctx, db, user, payment, start, pricing["cancellationPolicy"])
+	return cancelBooking(ctx, db, user, payment, start, pricing["cancellationPolicy"], demo)
 }

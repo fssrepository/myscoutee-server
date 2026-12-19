@@ -22,7 +22,7 @@ public final class EventDerivedUpdatesEndpoint {
     @PostMapping(value = EventDerivedUpdatesProtocol.STATUS, produces = "application/json")
     public ResponseEntity<?> status(HttpServletRequest request) throws java.io.IOException {
         return read(request, EventDerivedUpdatesProtocol.StatusCommand.class, EventDerivedUpdatesProtocol::valid,
-                command -> new EventDerivedUpdatesProtocol.Result(owner.updateStatusVersionIfCurrent(command.version(), command.status(), command.previousStatus())));
+                command -> new EventDerivedUpdatesProtocol.Result(owner.updateStatusVersionIfCurrent(command.version(), command.status(), command.previousStatus(), command.expectedVersion(), command.notification())));
     }
     private <T> ResponseEntity<?> read(HttpServletRequest request, Class<T> type, Predicate<T> valid, Function<T, Object> action)
             throws java.io.IOException {

@@ -17,7 +17,7 @@ func meetingWrite(event, title, at, left, right string) mongo.WriteModel {
 	key := fmt.Sprintf("event-met:%d:%s:%d:%s:%s", util.Length(event), event, util.Length(left), left, right)
 	identity := bson.M{"_id": key, "syncKey": key, "mode": "single", "createdDate": at, "createdUser": system, "ownerUserId": left, "relatedUserId": right, "scoreGiven": 0, "scoreReceived": 0, "mutuallyRated": false}
 	update := bson.M{"updatedDate": at, "updatedUser": system, "met": true, "metEventId": event, "eventName": title}
-	filter := bson.M{"mode": "single", "$or": bson.A{bson.M{"ownerUserId": left, "relatedUserId": right}, bson.M{"ownerUserId": right, "relatedUserId": left}, bson.M{"syncKey": key}}}
+	filter := bson.M{"mode": "single", "campaignId": nil, "$or": bson.A{bson.M{"ownerUserId": left, "relatedUserId": right}, bson.M{"ownerUserId": right, "relatedUserId": left}, bson.M{"syncKey": key}}}
 	return mongo.NewUpdateOneModel().SetFilter(filter).SetUpdate(bson.M{"$set": update, "$setOnInsert": identity}).SetUpsert(true)
 }
 

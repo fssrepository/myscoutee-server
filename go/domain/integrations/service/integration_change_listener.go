@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"slices"
 	"time"
 
 	"go.mongodb.org/mongo-driver/v2/bson"
@@ -14,6 +15,7 @@ import (
 	changes "github.com/fssrepository/myscoutee-base/server/go/common/config/mongo"
 	store "github.com/fssrepository/myscoutee-base/server/go/common/mongo"
 	"github.com/fssrepository/myscoutee-base/server/go/common/util"
+	accounts "github.com/fssrepository/myscoutee-base/server/go/domain/accounts/service"
 	"github.com/fssrepository/myscoutee-base/server/go/domain/chat/mapper"
 	"github.com/fssrepository/myscoutee-base/server/go/domain/integrations/document"
 	"github.com/fssrepository/myscoutee-base/server/go/domain/integrations/repository"
@@ -129,12 +131,15 @@ func (targets changeTargets) publish(ctx context.Context, db *mongo.Database, en
 	collection := entry.Collection
 	var member bson.M
 	if collection == "activityMembers" {
-		err := db.Collection(collection).FindOne(ctx, query, options.FindOne().SetProjection(bson.M{"ownerType": 1, "ownerId": 1, "userId": 1, "status": 1, "role": 1, "actionAtIso": 1})).Decode(&member)
-		if errors.Is(err, mongo.ErrNoDocuments) {
-			return nil
-		}
-		if err != nil {
-			return err
+		member = entry.Snapshot
+		if member == nil {
+			err := db.Collection(collection).FindOne(ctx, query, options.FindOne().SetProjection(bson.M{"ownerType": 1, "ownerId": 1, "userId": 1, "status": 1, "role": 1, "actionAtIso": 1})).Decode(&member)
+			if errors.Is(err, mongo.ErrNoDocuments) {
+				return nil
+			}
+			if err != nil {
+				return err
+			}
 		}
 		id := mapper.Text(member, "ownerId")
 		if id == "" {
@@ -164,9 +169,20 @@ func (targets changeTargets) publish(ctx context.Context, db *mongo.Database, en
 	if len(targets[name]) == 0 {
 		return nil
 	}
-	rows, err := store.Find[bson.M](ctx, db.Collection(collection), query, opt.SetProjection(projection))
-	if err != nil {
-		return err
+	var rows []bson.M
+	if saved := entry.Snapshot; saved != nil && member == nil {
+		owner := mapper.Text(saved, "ownerUserId")
+		if collection == "events" && owner != mapper.Text(saved, "creatorUserId") && !slices.Contains(accounts.ProfileStrings(saved["admins"]), owner) {
+			return nil
+		}
+		rows = []bson.M{saved}
+	} else {
+		// Participant events still resolve the resource owner. Delta updates have no save image.
+		var err error
+		rows, err = store.Find[bson.M](ctx, db.Collection(collection), query, opt.SetProjection(projection))
+		if err != nil {
+			return err
+		}
 	}
 	seen := map[string]bool{}
 	var change bson.M

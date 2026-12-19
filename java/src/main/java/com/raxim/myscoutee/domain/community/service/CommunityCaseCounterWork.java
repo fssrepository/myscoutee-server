@@ -13,8 +13,6 @@ import com.raxim.myscoutee.domain.community.repository.ServiceCasesRepository;
 import com.raxim.myscoutee.domain.events.api.CommunityMemberships;
 import com.raxim.myscoutee.domain.groups.api.GroupDirectory;
 import com.raxim.myscoutee.domain.groups.api.BaseGroups;
-import org.springframework.data.domain.PageRequest;
-import org.springframework.data.domain.Sort;
 
 /** Case writes retain their counter intent, using the Campaign/Feedback durable-work pattern. */
 @Service
@@ -66,10 +64,8 @@ public class CommunityCaseCounterWork {
                 new Update().set("counterState.pending", List.of()).inc("version", 0L), CommunityScheduledTask.class);
     }
     private void taskMembersChanged(String groupId) {
-        for (int page = 0; ; page++) {
-            var rows = tasks.findByCommunityId(groupId, PageRequest.of(page, 50, Sort.by("id")));
-            for (var task : rows) saveTask(task, task);
-            if (rows.size() < 50) return;
+        try (var rows = tasks.streamByCommunityIdOrderByIdAsc(groupId)) {
+            rows.forEach(task -> saveTask(task, task));
         }
     }
     public record Saved(ServiceCase record, List<MenuCounterUpdates.Snapshot> accounts) {}
@@ -153,17 +149,21 @@ public class CommunityCaseCounterWork {
     }
     public void groupAdminsChanged(String groupId, List<String> admins) {
         taskMembersChanged(groupId);
-        for (int page = 0; ; page++) {
-            var rows = cases.findByCommunityId(groupId, PageRequest.of(page, 50, Sort.by("id")));
-            finishAll(rows);
-            var changed = new ArrayList<ServiceCase>();
-            for (var c : rows) {
-                if (!BaseGroups.COMMUNITY_BASE_ID.equals(c.baseGroupId())) continue;
-                if (c.counterState() != null && new HashSet<>(c.counterState().admins()).equals(new HashSet<>(admins))) continue;
-                changed.add(cases.save(c.withCounterState(prepare(c, c, admins))));
+        var expected = new HashSet<>(admins);
+        try (var pending = cases.streamByCommunityIdOrderByIdAsc(groupId)) {
+            var cursor = pending.iterator();
+            while (cursor.hasNext()) {
+                var rows = new ArrayList<ServiceCase>(50);
+                while (rows.size() < 50 && cursor.hasNext()) rows.add(cursor.next());
+                finishAll(rows);
+                var changed = new ArrayList<ServiceCase>();
+                for (var c : rows) {
+                    if (!BaseGroups.COMMUNITY_BASE_ID.equals(c.baseGroupId())) continue;
+                    if (c.counterState() != null && new HashSet<>(c.counterState().admins()).equals(expected)) continue;
+                    changed.add(cases.save(c.withCounterState(prepare(c, c, admins))));
+                }
+                finishAll(changed);
             }
-            finishAll(changed);
-            if (rows.size() < 50) return;
         }
     }
     static String bucket(String status, String type) { return "communityCase_" + status.replace('-', '_') + "__" + type.replace('-', '_'); }

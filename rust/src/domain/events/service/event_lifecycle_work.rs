@@ -13,6 +13,11 @@ use mongodb::{
     error::{Error, Result},
 };
 use myscoutee_base::common::changes::Changes;
+use myscoutee_base::domain::{
+    accounts::AccountLogin,
+    notifications::{NotificationDelivery, NotificationIntent, Outbox},
+};
+use std::sync::Arc;
 use tokio::time::Instant;
 
 pub(super) use crate::common::delivery::lifecycle::next_version as next_event_version;
@@ -21,6 +26,14 @@ pub async fn ensure_index(db: &Database) -> Result<()> {
     lifecycle::ensure_index(db, "events").await
 }
 pub async fn deliver(db: &Database, event: &Document) -> Result<()> {
+    deliver_pending(db, event, None).await
+}
+
+async fn deliver_pending(
+    db: &Database,
+    event: &Document,
+    outbox: Option<&Outbox<'_>>,
+) -> Result<()> {
     let source = text(event, "sourceId");
     let Ok(pending) = event.get_array("lifecycleWork") else {
         return Ok(());
@@ -32,6 +45,11 @@ pub async fn deliver(db: &Database, event: &Document) -> Result<()> {
         let key = text(work, "id");
         if key.is_empty() {
             return Err(Error::custom("missing lifecycle delivery id"));
+        }
+        let profile = work.get_bool("profileStatus") == Ok(true);
+        // Only the database's configured worker owns profile notifications.
+        if profile && outbox.is_none() {
+            continue;
         }
         let revision = work
             .get_i64("revision")
@@ -46,34 +64,48 @@ pub async fn deliver(db: &Database, event: &Document) -> Result<()> {
             text(work, "attachmentReason"),
         )
         .await?;
-        if !text(work, "notificationReason").is_empty() {
-            schedule_event_lifecycle_change(db, source, work).await?
+        if profile {
+            if let (Some(outbox), Ok(notice)) = (outbox, work.get_document("notification")) {
+                let intent: NotificationIntent = mongodb::bson::from_document(notice.clone())?;
+                let scoped = Outbox {
+                    group: event
+                        .get_str("workspaceGroupId")
+                        .ok()
+                        .filter(|v| !v.is_empty()),
+                    ..*outbox
+                };
+                scoped
+                    .enqueue_once(&format!("event-lifecycle:{key}"), &intent)
+                    .await
+                    .map_err(|e| Error::custom(e.to_string()))?;
+            }
+        } else {
+            if !text(work, "notificationReason").is_empty() {
+                schedule_event_lifecycle_change(db, source, work).await?
+            }
+            event_changed(db, source, text(work, "actor")).await?;
+            refresh_event_source_counters(db, source)
+                .await
+                .map_err(Error::custom)?;
         }
-        event_changed(db, source, text(work, "actor")).await?;
-        refresh_event_source_counters(db, source)
-            .await
-            .map_err(Error::custom)?;
         lifecycle::complete(db, "events", event, key).await?;
     }
     Ok(())
 }
 
-pub fn watch(stream: &Changes, db: Database) {
-    lifecycle::watch(
-        stream,
-        db,
-        "EventLifecycleWork",
-        "events",
-        |db| async move { recover(&db).await },
-    );
+pub fn watch(stream: &Changes, db: Database, login: Arc<AccountLogin>, demo: bool) {
+    lifecycle::watch(stream, db, "EventLifecycleWork", "events", move |db| {
+        let login = login.clone();
+        async move { recover(&db, &login.roles(demo).outbox).await }
+    });
 }
 
-pub async fn recover(db: &Database) -> Result<Option<Instant>> {
+async fn recover(db: &Database, outbox: &Outbox<'_>) -> Result<Option<Instant>> {
     lifecycle::recover(
         db,
         "events",
-        doc! {"sourceId":1,"lifecycleWork":1},
-        |row| async move { deliver(db, &row).await },
+        doc! {"sourceId":1,"workspaceGroupId":1,"lifecycleWork":1},
+        |row| async move { deliver_pending(db, &row, Some(outbox)).await },
     )
     .await
 }
@@ -316,7 +348,7 @@ impl EventAction {
                 .await?);
         }
         let changed = text(&self.event, "status") != "T";
-        cancel_event_booking(db, user, &self.event, slot).await?;
+        cancel_event_booking(db, user, &self.event, slot, demo).await?;
         let audience = self.lifecycle_audience(db, false).await?;
         let mode = if demo { "DEMO" } else { "REAL" };
         let plan = LifecyclePlan {

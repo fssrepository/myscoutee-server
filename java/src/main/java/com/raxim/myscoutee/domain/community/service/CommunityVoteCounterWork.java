@@ -4,7 +4,6 @@ import java.time.Instant;
 import java.util.*;
 import org.springframework.stereotype.Service;
 import org.springframework.data.domain.Sort;
-import org.springframework.data.domain.PageRequest;
 import org.springframework.data.mongodb.core.MongoTemplate;
 import org.springframework.data.mongodb.core.FindAndModifyOptions;
 import org.springframework.data.mongodb.core.query.*;
@@ -98,10 +97,8 @@ public class CommunityVoteCounterWork {
                 new Update().set("voteCounters.pending", List.of()).inc("version", 0L), CommunityAnnouncement.class);
     }
     public void membersChanged(String groupId) {
-        for (int page = 0; ; page++) {
-            var rows = announcements.findByCommunityId(groupId, PageRequest.of(page, 50, Sort.by("id")));
+        try (var rows = announcements.streamByCommunityIdOrderByIdAsc(groupId)) {
             rows.forEach(this::sync);
-            if (rows.size() < 50) return;
         }
     }
     @org.springframework.beans.factory.annotation.Autowired

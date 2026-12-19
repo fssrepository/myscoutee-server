@@ -24,12 +24,13 @@ public final class RemoteAssetMemberships extends RemoteReadTransport implements
                 "asset-memberships.promote", AssetMembershipsProtocol.MAX_RESPONSE_BYTES, value -> Boolean.TRUE.equals(value.resolved()));
         return result.value();
     }
-    @Override public void delete(com.raxim.myscoutee.domain.events.api.MemberDirectory.Member member) {
+    @Override public boolean delete(com.raxim.myscoutee.domain.events.api.MemberDirectory.Member member) {
         var command = new AssetMembershipsProtocol.Delete(AssetMembershipsProtocol.Scope.current(), member == null ? null : com.raxim.myscoutee.domain.events.dto.MemberDirectoryEntryDto.from(member));
         if (!AssetMembershipsProtocol.valid(command)) throw new IllegalArgumentException("Invalid asset-memberships request");
         byte[] bytes = mapper.writeValueAsBytes(command);
         if (bytes.length > AssetMembershipsProtocol.MAX_REQUEST_BYTES) throw new IllegalArgumentException("asset-memberships request exceeds byte limit");
         var result = exchange(AssetMembershipsProtocol.DELETE, bytes, new TypeReference<AssetMembershipsProtocol.Receipt>() {},
-                "asset-memberships.delete", AssetMembershipsProtocol.MAX_RESPONSE_BYTES, value -> Boolean.TRUE.equals(value.completed()));
+                "asset-memberships.delete", AssetMembershipsProtocol.MAX_RESPONSE_BYTES, value -> value.completed() != null);
+        return result.completed();
     }
 }

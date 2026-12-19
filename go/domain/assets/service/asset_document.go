@@ -119,7 +119,7 @@ func assetDocument(ctx context.Context, db *mongo.Database, owner string, profil
 	}
 	syncKey := text(current, "syncKey")
 	if syncKey == "" {
-		syncKey = util.UUID()
+		syncKey = "asset:" + id
 	}
 	requests, err := normalizedRequests(q.Requests)
 	if err != nil {

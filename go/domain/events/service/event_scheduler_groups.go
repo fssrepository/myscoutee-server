@@ -91,7 +91,7 @@ func stageCandidates(ctx context.Context, db *mongo.Database, user, event bson.M
 		if sub == "" || !scheduledTournamentStage(stage) {
 			continue
 		}
-		state, err := Leaderboard(ctx, db, user, id, sub)
+		state, err := readLeaderboard(ctx, db, nil, id, sub, tournamentBoard)
 		if err != nil {
 			return pool, err
 		}

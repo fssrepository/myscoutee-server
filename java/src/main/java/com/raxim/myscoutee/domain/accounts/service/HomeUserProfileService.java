@@ -729,6 +729,10 @@ public class HomeUserProfileService implements com.raxim.myscoutee.domain.accoun
                 .toList();
     }
 
+    private boolean isWorkspaceConnection(Users viewer, Users candidate) {
+        return WorkspaceContext.sameWorkspace(viewer, candidate) && isInsideNetworkGameUser(candidate);
+    }
+
     public List<GameSocialCardCandidate> querySeparatedFriendCards(String activeUserId) {
         GameStackSnapshot snapshot = resolveGameStackSnapshot();
         List<Users> users = snapshot.visibleGameUsers();
@@ -757,16 +761,17 @@ public class HomeUserProfileService implements com.raxim.myscoutee.domain.accoun
         }
 
         Map<String, Users> usersById = indexUsersById(users);
-        if (!isPublicGameUser(usersById.get(normalizedUserId))) {
+        Users activeUser = usersById.get(normalizedUserId);
+        if (!isPublicGameUser(activeUser)) {
             return List.of();
         }
         List<String> neighbors = new ArrayList<>(graph.neighborsByUserId().getOrDefault(normalizedUserId, Set.of()));
         neighbors = neighbors.stream()
-                .filter(userId -> isInsideNetworkGameUser(usersById.get(userId)))
+                .filter(userId -> isWorkspaceConnection(activeUser, usersById.get(userId)))
                 .sorted((left, right) -> compareUsersForSuggestions(usersById.get(left), usersById.get(right)))
                 .toList();
 
-        Set<String> ratedPairKeys = queryRatedPairKeys(normalizedUserId, usersById.get(normalizedUserId));
+        Set<String> ratedPairKeys = queryRatedPairKeys(normalizedUserId, activeUser);
         List<GameSocialCardCandidate> candidates = new ArrayList<>();
         for (int leftIndex = 0; leftIndex < neighbors.size(); leftIndex += 1) {
             String leftUserId = neighbors.get(leftIndex);
@@ -841,7 +846,8 @@ public class HomeUserProfileService implements com.raxim.myscoutee.domain.accoun
         }
 
         Map<String, Users> usersById = indexUsersById(users);
-        if (!isPublicGameUser(usersById.get(normalizedUserId))) {
+        Users activeUser = usersById.get(normalizedUserId);
+        if (!isPublicGameUser(activeUser)) {
             return List.of();
         }
         Set<String> activeNeighbors = graph.neighborsByUserId().getOrDefault(normalizedUserId, Set.of());
@@ -849,7 +855,7 @@ public class HomeUserProfileService implements com.raxim.myscoutee.domain.accoun
             return List.of();
         }
 
-        Set<String> ratedUserIds = queryRatedUserIds(normalizedUserId, usersById.get(normalizedUserId));
+        Set<String> ratedUserIds = queryRatedUserIds(normalizedUserId, activeUser);
         List<GameSocialCardCandidate> candidates = new ArrayList<>();
         for (Users user : users) {
             String candidateUserId = normalizeId(user.getId());
@@ -857,6 +863,7 @@ public class HomeUserProfileService implements com.raxim.myscoutee.domain.accoun
                     || normalizedUserId.equals(candidateUserId)
                     || activeNeighbors.contains(candidateUserId)
                     || ratedUserIds.contains(candidateUserId)
+                    || !WorkspaceContext.sameWorkspace(activeUser, user)
                     || !isPublicGameUser(user)) {
                 continue;
             }
@@ -868,7 +875,7 @@ public class HomeUserProfileService implements com.raxim.myscoutee.domain.accoun
 
             List<String> bridges = activeNeighbors.stream()
                     .filter(candidateNeighbors::contains)
-                    .filter(bridgeId -> isInsideNetworkGameUser(usersById.get(bridgeId)))
+                    .filter(bridgeId -> isWorkspaceConnection(activeUser, usersById.get(bridgeId)))
                     .sorted((left, right) -> compareUsersForSuggestions(usersById.get(left), usersById.get(right)))
                     .toList();
             if (bridges.isEmpty()) {
@@ -923,17 +930,19 @@ public class HomeUserProfileService implements com.raxim.myscoutee.domain.accoun
         }
 
         Map<String, Users> usersById = indexUsersById(users);
-        if (!isPublicGameUser(usersById.get(normalizedUserId))) {
+        Users activeUser = usersById.get(normalizedUserId);
+        if (!isPublicGameUser(activeUser)) {
             return List.of();
         }
 
         Set<String> activeNeighbors = graph.neighborsByUserId().getOrDefault(normalizedUserId, Set.of());
-        Set<String> ratedPairKeys = queryRatedPairKeys(normalizedUserId, usersById.get(normalizedUserId));
+        Set<String> ratedPairKeys = queryRatedPairKeys(normalizedUserId, activeUser);
         List<String> publicUserIds = (users == null ? List.<Users>of() : users).stream()
                 .map(user -> normalizeId(user == null ? null : user.getId()))
                 .filter(StringUtils::hasText)
                 .filter(userId -> !normalizedUserId.equals(userId))
                 .filter(userId -> !activeNeighbors.contains(userId))
+                .filter(userId -> WorkspaceContext.sameWorkspace(activeUser, usersById.get(userId)))
                 .filter(userId -> isPublicGameUser(usersById.get(userId)))
                 .distinct()
                 .sorted((left, right) -> compareUsersForSuggestions(usersById.get(left), usersById.get(right)))
@@ -990,7 +999,8 @@ public class HomeUserProfileService implements com.raxim.myscoutee.domain.accoun
         }
 
         Map<String, Users> usersById = indexUsersById(users);
-        if (!isPublicGameUser(usersById.get(normalizedUserId))) {
+        Users activeUser = usersById.get(normalizedUserId);
+        if (!isPublicGameUser(activeUser)) {
             return Set.of();
         }
 
@@ -1007,6 +1017,7 @@ public class HomeUserProfileService implements com.raxim.myscoutee.domain.accoun
                     || normalizedUserId.equals(candidateUserId)
                     || activeNeighbors.contains(candidateUserId)
                     || excludedRatedUserIds.contains(candidateUserId)
+                    || !WorkspaceContext.sameWorkspace(activeUser, user)
                     || !isPublicGameUser(user)) {
                 continue;
             }
@@ -1014,7 +1025,7 @@ public class HomeUserProfileService implements com.raxim.myscoutee.domain.accoun
             Set<String> candidateNeighbors = graph.neighborsByUserId().getOrDefault(candidateUserId, Set.of());
             if (activeNeighbors.stream()
                     .filter(candidateNeighbors::contains)
-                    .anyMatch(bridgeId -> isInsideNetworkGameUser(usersById.get(bridgeId)))) {
+                    .anyMatch(bridgeId -> isWorkspaceConnection(activeUser, usersById.get(bridgeId)))) {
                 candidateIds.add(candidateUserId);
             }
         }
@@ -1047,25 +1058,33 @@ public class HomeUserProfileService implements com.raxim.myscoutee.domain.accoun
 
     public List<DemoUserListItemDto> queryDemoUserListItems(Integer limit, String role) {
         String selectorRole = normalizeDemoSelectorRole(role);
-        var allUsers = usersRepository.findDemoSelectorProfiles();
         var baseIds = com.raxim.myscoutee.domain.groups.api.BaseGroups.BASE_IDS;
         var baseTypes = new java.util.HashMap<String, String>();
         communityGroupsRepository.findByIdIn(baseIds).stream()
                 .filter(group -> !group.deleted() && group.policy().workspace())
                 .forEach(group -> baseTypes.put(group.id(), group.effectiveType()));
-        Set<String> profileKeys = allUsers.stream().filter(user -> baseTypes.containsKey(user.getWorkspaceGroupId()))
-                .map(user -> user.getWorkspaceGroupId() + ":" + user.getAccountUserId()).collect(java.util.stream.Collectors.toSet());
+        Set<String> profileKeys = new java.util.HashSet<>();
+        List<Users> selectableUsers = new ArrayList<>();
+        long maxUsers = resolveDemoUserListLimit(limit);
+        try (var profiles = usersRepository.findDemoSelectorProfiles()) {
+            // Workspace profiles can follow the last selected user in name order.
+            profiles.forEachOrdered(user -> {
+                String group = user.getWorkspaceGroupId();
+                if (group != null) {
+                    if (baseTypes.containsKey(group)) {
+                        profileKeys.add(group + ":" + user.getAccountUserId());
+                    }
+                } else if (selectableUsers.size() < maxUsers && isSelectableDemoUserDocument(user, selectorRole)) {
+                    selectableUsers.add(user);
+                }
+            });
+        }
         var memberships = new java.util.HashMap<String, List<String>>();
         activityMembersRepository.findByOwnerTypeAndOwnerIdIn("community", baseTypes.keySet()).stream()
                 .filter(member -> "accepted".equals(member.getStatus())
                     && profileKeys.contains(member.getOwnerId() + ":" + member.getUserId()))
                 .forEach(member -> memberships.computeIfAbsent(member.getUserId(), ignored -> new java.util.ArrayList<>(List.of("dating")))
                     .add(baseTypes.get(member.getOwnerId())));
-        var selectableUsers = allUsers.stream()
-                .filter(user -> user.getWorkspaceGroupId() == null)
-                .filter(user -> isSelectableDemoUserDocument(user, selectorRole))
-                .limit(resolveDemoUserListLimit(limit))
-                .toList();
         Map<LocationCoordinatesDto, Boolean> locationChecks = "member".equals(selectorRole)
                 ? locations.demoLocationRequirements(selectableUsers.stream()
                         .map(user -> toLocationCoordinatesDto(user.getLocationCoordinates())).toList())

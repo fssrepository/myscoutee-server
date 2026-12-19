@@ -30,6 +30,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.stream.Stream;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -550,6 +551,33 @@ class HomeUserProfileServiceTest {
     }
 
     @Test
+    void socialSuggestionsExcludeProfilesAndBridgesFromOtherWorkspaces() {
+        Users active = projectedUser("active", 0d);
+        Users friend = projectedUser("friend", 0d);
+        Users first = projectedUser("first", 0d);
+        Users second = projectedUser("second", 0d);
+        Users external = projectedUser("external", 0d);
+        Users externalFriend = projectedUser("external-friend", 0d);
+        for (Users user : List.of(active, friend, first, second)) user.setWorkspaceGroupId("home");
+        external.setWorkspaceGroupId("other");
+        externalFriend.setWorkspaceGroupId("other");
+        var users = List.of(active, friend, first, second, external, externalFriend);
+        var graph = graph(Map.of(
+                "active", Set.of("friend", "external-friend"),
+                "friend", Set.of("active", "external"),
+                "external-friend", Set.of("active", "first"),
+                "external", Set.of("friend"),
+                "first", Set.of("external-friend")));
+
+        org.junit.jupiter.api.Assertions.assertAll(
+                () -> assertThat(service.querySeparatedFriendCards("active", users, graph)).isEmpty(),
+                () -> assertThat(service.queryFriendsInCommonCards("active", users, graph)).isEmpty(),
+                () -> assertThat(service.queryOutsideNetworkCards("active", users, graph))
+                        .singleElement().satisfies(pair -> assertThat(List.of(pair.userId(), pair.secondaryUserId()))
+                                .containsExactlyInAnyOrder("first", "second")));
+    }
+
+    @Test
     void insideNetworkPairSuggestionsUseKnownCandidateEdgeWeight() {
         List<Users> users = List.of(
                 user("active", 0d),
@@ -733,7 +761,7 @@ class HomeUserProfileServiceTest {
         Users ava = user("ava", 10d);
         Users mia = user("mia", 20d);
         Users zoe = user("zoe", 30d);
-        when(usersRepository.findDemoSelectorProfiles()).thenReturn(List.of(setup, ava, mia, zoe));
+        when(usersRepository.findDemoSelectorProfiles()).thenAnswer(ignored -> Stream.of(setup, ava, mia, zoe));
 
         assertThat(service.queryDemoUserListItems(2))
                 .extracting(item -> item.id())
@@ -753,7 +781,7 @@ class HomeUserProfileServiceTest {
         Users presentationOnly = user("presentation-only", 5d);
         presentationOnly.setHostTier("Operator");
         when(usersRepository.findDemoSelectorProfiles())
-                .thenReturn(List.of(admin, member, presentationOnly, operator));
+                .thenAnswer(ignored -> Stream.of(admin, member, presentationOnly, operator));
 
         assertThat(service.queryDemoUserListItems(null, "member"))
                 .extracting(item -> item.id())
@@ -777,7 +805,7 @@ class HomeUserProfileServiceTest {
         valid.setLocationCoordinates(new Users.LocationCoordinatesRecord(47.4979, 19.0402));
         Users duplicate = user("duplicate", 0d);
         duplicate.setLocationCoordinates(valid.getLocationCoordinates());
-        when(usersRepository.findDemoSelectorProfiles()).thenReturn(List.of(missing, unsupported, valid, duplicate));
+        when(usersRepository.findDemoSelectorProfiles()).thenAnswer(ignored -> Stream.of(missing, unsupported, valid, duplicate));
         when(regionSecurityProperties.isEnabled()).thenReturn(true);
         var points = List.of(new LocationCoordinatesDto(30.2672, -97.7431), new LocationCoordinatesDto(47.4979, 19.0402));
         when(countryPartitionService.resolvePartitionKeys(points)).thenReturn(java.util.Arrays.asList(null, "country:hu"));
@@ -818,7 +846,7 @@ class HomeUserProfileServiceTest {
         Users onboarding = user("onboarding", 40d);
         onboarding.setProfileStatus("onboarding");
         when(usersRepository.findDemoSelectorProfiles())
-                .thenReturn(List.of(active, blocked, deleted, inactive, onboarding));
+                .thenAnswer(ignored -> Stream.of(active, blocked, deleted, inactive, onboarding));
 
         assertThat(service.queryDemoUserListItems())
                 .extracting(item -> item.id())

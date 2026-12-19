@@ -56,10 +56,49 @@ func nextDelivery(ctx context.Context, db *mongo.Database) (time.Time, error) {
 	return time.Parse(time.RFC3339Nano, item.ScheduledAt)
 }
 
+// A provider may have accepted the message before its worker terminated.
+func interruptedDeadline(ctx context.Context, db *mongo.Database, now time.Time) (time.Time, error) {
+	queue := db.Collection("emailOutbox")
+	var item struct {
+		Updated string `bson:"updatedDate"`
+	}
+	err := queue.FindOne(ctx, bson.M{"status": "SENDING"}, options.FindOne().SetProjection(bson.M{"updatedDate": 1}).SetSort(bson.M{"updatedDate": 1})).Decode(&item)
+	if errors.Is(err, mongo.ErrNoDocuments) {
+		return time.Time{}, nil
+	}
+	if err != nil {
+		return time.Time{}, err
+	}
+	const timeout = 2 * time.Minute
+	stale := bson.M{"status": "SENDING"}
+	if start, err := time.Parse(time.RFC3339Nano, item.Updated); err == nil {
+		if deadline := start.Add(timeout); deadline.After(now) {
+			return deadline, nil
+		}
+		stale["updatedDate"] = bson.M{"$lte": util.ISO(now.Add(-timeout))}
+	} else if item.Updated == "" {
+		stale["updatedDate"] = bson.M{"$in": bson.A{nil, ""}}
+	} else {
+		stale["updatedDate"] = item.Updated
+	}
+	_, err = queue.UpdateMany(ctx, stale, bson.M{"$set": bson.M{"status": "UNKNOWN", "updatedDate": util.ISO(now), "updatedUser": deliveryActor}})
+	return now.Add(timeout), err
+}
+
 func RunDeliveries(ctx context.Context, registry *jobs.NotificationRuleRegistry, labels *localization.Cache) (time.Time, error) {
+	recovery, err := interruptedDeadline(ctx, registry.DB, time.Now())
+	if err != nil {
+		return time.Time{}, err
+	}
+	wake := func(next time.Time) time.Time {
+		if next.IsZero() || (!recovery.IsZero() && recovery.Before(next)) {
+			return recovery
+		}
+		return next
+	}
 	first, err := nextDelivery(ctx, registry.DB)
 	if err != nil || first.IsZero() || first.After(time.Now()) {
-		return first, err
+		return wake(first), err
 	}
 	groups, err := registry.ConfiguredGroups(ctx, deliveryRule)
 	if err != nil {
@@ -91,7 +130,7 @@ func RunDeliveries(ctx context.Context, registry *jobs.NotificationRuleRegistry,
 	if retry := time.Now().Add(time.Minute); !next.IsZero() && next.Before(retry) {
 		next = retry
 	}
-	return next, err
+	return wake(next), err
 }
 
 func sendPending(ctx context.Context, job jobs.JobRule, delivery mail.Delivery, batch int, failure string) error {
@@ -109,7 +148,7 @@ func sendPending(ctx context.Context, job jobs.JobRule, delivery mail.Delivery, 
 		due["_id"] = id
 		var row bson.M
 		claim := bson.M{"status": "SENDING", "updatedDate": util.ISO(time.Now()), "updatedUser": deliveryActor}
-		err := queue.FindOneAndUpdate(ctx, due, bson.M{"$set": claim}).Decode(&row)
+		err := queue.FindOneAndUpdate(ctx, due, bson.M{"$set": claim, "$inc": bson.M{"attemptCount": 1}}).Decode(&row)
 		if errors.Is(err, mongo.ErrNoDocuments) {
 			continue
 		}
@@ -127,7 +166,9 @@ func sendPending(ctx context.Context, job jobs.JobRule, delivery mail.Delivery, 
 		fields := bson.M{"provider": mail.CurrentProviderKey(), "updatedDate": now, "updatedUser": deliveryActor, "errorMessage": ""}
 		switch {
 		case err != nil:
-			fields["status"], fields["errorMessage"] = "FAILED", failure
+			fields["status"], fields["errorMessage"] = "UNKNOWN", failure
+		case result.OutcomeUnknown:
+			fields["status"], fields["errorMessage"] = "UNKNOWN", strings.TrimSpace(result.ErrorMessage)
 		case result.Suppressed:
 			fields["status"] = "UNSUBSCRIBED"
 		case result.Accepted:
@@ -135,7 +176,7 @@ func sendPending(ctx context.Context, job jobs.JobRule, delivery mail.Delivery, 
 		default:
 			fields["status"], fields["errorMessage"] = "FAILED", strings.TrimSpace(result.ErrorMessage)
 		}
-		if _, err = queue.UpdateOne(ctx, bson.M{"_id": id, "status": "SENDING"}, bson.M{"$set": fields, "$inc": bson.M{"attemptCount": 1}}); err != nil {
+		if _, err = queue.UpdateOne(ctx, bson.M{"_id": id, "status": "SENDING", "updatedDate": claim["updatedDate"]}, bson.M{"$set": fields}); err != nil {
 			return err
 		}
 	}

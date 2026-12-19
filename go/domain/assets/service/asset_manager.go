@@ -118,15 +118,9 @@ func ChangeAssetManager(ctx context.Context, db *mongo.Database, user bson.M, q 
 		if !known || !assetUserActive(profiles[target]) {
 			return nil, 200
 		}
-		member, err = events.PromoteAssetMember(ctx, db, member, id, target, actor, now)
-		if err != nil {
-			return nil, 503
-		}
-		if member == nil {
-			return nil, 200
-		}
 	}
-	patch := bson.M{"updatedUser": actor, "updatedDate": now, "requests": managerRequests(asset, member, profiles[target], now, revoke)}
+	projected := bson.M{"userId": target, "status": "accepted", "actionAtIso": now}
+	patch := bson.M{"updatedUser": actor, "updatedDate": now, "requests": managerRequests(asset, projected, profiles[target], now, revoke)}
 	if !revoke {
 		err = scoreAssetPatch(ctx, db, asset, patch, profiles[owner])
 		if err != nil {
@@ -140,14 +134,31 @@ func ChangeAssetManager(ctx context.Context, db *mongo.Database, user bson.M, q 
 	if next == nil {
 		return nil, 200
 	}
+	var changed bool
 	if revoke {
-		removed, err := events.DeleteAssetMember(ctx, db, member)
-		if err != nil {
+		changed, err = events.DeleteAssetMember(ctx, db, member)
+	} else {
+		promoted, writeErr := events.PromoteAssetMember(ctx, db, member, id, target, actor, now)
+		changed, err = promoted != nil, writeErr
+	}
+	if err != nil {
+		return nil, 503
+	}
+	if !changed {
+		// A conditional write rejected the role change. Undo only this asset version.
+		restore := bson.M{}
+		var unset []string
+		for key := range patch {
+			if v, ok := asset[key]; ok {
+				restore[key] = v
+			} else {
+				unset = append(unset, key)
+			}
+		}
+		if _, err = updateAssetSnapshot(ctx, db, next, restore, unset...); err != nil {
 			return nil, 503
 		}
-		if !removed {
-			return nil, 409
-		}
+		return nil, 409
 	}
 	if syncAssetRequestProjection(ctx, db, asset, next) != nil || affinity.AssetRequestsChanged(ctx, db, id, actor) != nil {
 		return nil, 503

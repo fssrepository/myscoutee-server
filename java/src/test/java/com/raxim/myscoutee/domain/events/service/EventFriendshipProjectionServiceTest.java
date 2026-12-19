@@ -125,6 +125,7 @@ class EventFriendshipProjectionServiceTest {
         UpdateOneModel<Document> firstRate = (UpdateOneModel<Document>) rateWrites.get(0);
         Document inserted = ((Document) firstRate.getUpdate()).get("$setOnInsert", Document.class);
         Document meeting = ((Document) firstRate.getUpdate()).get("$set", Document.class);
+        assertThat(firstRate.getFilter().toBsonDocument().isNull("campaignId")).isTrue();
         assertThat(inserted.getString("mode")).isEqualTo("single");
         assertThat(meeting.getBoolean("met")).isTrue();
         assertThat(meeting.getString("metEventId")).isEqualTo("event-1");

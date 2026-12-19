@@ -4,6 +4,9 @@ version = "1.6.0-rust"
 edition = "2024"
 publish = false
 
+[features]
+transport = ["myscoutee-base/transport"]
+
 [dependencies]
 myscoutee-base = { path = "../../myscoutee-base/server/rust", version = "=1.6.0-rust" }
 tokio = { version = "1", features = ["macros", "rt-multi-thread"] }

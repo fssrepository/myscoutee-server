@@ -54,7 +54,7 @@ class AffinityRecomputeTaskServiceTest {
         for (var names : seen.values()) {
             assertThat(names).containsExactlyInAnyOrder("affinity_recompute_task_key",
                     "affinity_recompute_task_status_available", "affinity_recompute_task_target_status",
-                    "affinity_recompute_group_status_available");
+                    "affinity_recompute_group_status_available", "affinity_recompute_running_lease");
         }
     }
 

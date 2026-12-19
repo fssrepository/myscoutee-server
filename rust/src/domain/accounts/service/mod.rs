@@ -22,3 +22,6 @@ pub mod moderation_submission;
 pub mod navigator_contacts;
 pub mod organizer_following;
 pub mod profile_moderation;
+
+#[cfg(feature = "transport")]
+mod owned_purge;

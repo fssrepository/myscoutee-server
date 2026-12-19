@@ -103,7 +103,7 @@ pub(super) async fn asset_document(
     };
     let sync_key = optional(text(current, "syncKey"))
         .map(str::to_owned)
-        .unwrap_or_else(|| Uuid::new_v4().to_string());
+        .unwrap_or_else(|| format!("asset:{id}"));
     let requests = normalized_requests(q.requests.iter().flatten().flatten())?;
     let mut patch = doc! {"assetId":id,"type":kind,"ownerUserId":owner,"workspaceGroupId":profile.and_then(|p|optional(text(p,"workspaceGroupId"))),"syncKey":sync_key,
     "title":input_text(&q.title),"subtitle":input_text(&q.subtitle),"category":input_text(&q.category),"city":input_text(&q.city),

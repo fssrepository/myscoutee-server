@@ -417,6 +417,39 @@ class ActivitiesResourcesServiceTest {
     }
 
     @Test
+    void replacementCannotChangeTheStoredManagerOrSupplyContributor() {
+        authenticateAs("u1");
+        var current = resourceState("event-1", "sub-1", "u1");
+        current.setAssetAssignmentIds(Map.of("Supplies", List.of("asset-1")));
+        current.setAssetSettingsByType(Map.of("Supplies", Map.of(
+                "asset-1", new ActivitySubEventResource.SubEventAssignedAssetSettingsRecord(
+                        0, 5, 1, "manager", false, List.of()))));
+        current.setSupplyContributionEntriesByAssetId(Map.of("asset-1", List.of(
+                new SubEventSupplyContributionEntryRecord("entry", "contributor", 1, "2026-09-04T02:00:00Z"))));
+        when(activityMembersRepository.findByOwnerTypeAndOwnerIdAndUserId("event", "event-1", "u1"))
+                .thenReturn(Optional.of(member("event-1", "u1", "accepted")));
+        when(activitySubEventResourcesRepository.findByOwnerIdAndSubEventIdAndAssetOwnerUserIdAndStatusNot(
+                "event-1", "sub-1", "u1", "D")).thenReturn(Optional.of(current));
+        when(assetsService.queryAssignableAssetDetails("u1", "event-1", "sub-1", Set.of("asset-1")))
+                .thenReturn(Map.of("asset-1", assetDetail("asset-1", "Supplies", "u1")));
+
+        for (boolean changeManager : List.of(true, false)) {
+            var edit = new ActivitySubEventResourceStateDto("event-1", "sub-1", "u1",
+                    current.getAssetAssignmentIds(),
+                    Map.of("Supplies", Map.of("asset-1", new SubEventAssignedAssetSettingsDto(
+                            0, 5, 1, changeManager ? "u1" : "manager", false, List.of()))),
+                    Map.of("asset-1", List.of(new SubEventSupplyContributionEntryDto(
+                            "entry", changeManager ? "contributor" : "u1", 2, "2026-09-04T02:00:00Z"))),
+                    Map.of());
+            assertThatThrownBy(() -> service.replace(edit))
+                    .isInstanceOfSatisfying(ResponseStatusException.class,
+                            e -> assertThat(e.getStatusCode().value()).isEqualTo(409));
+        }
+        verify(activitySubEventResourcesRepository, never()).save(any(ActivitySubEventResource.class));
+        verifyNoInteractions(notificationOutboxService);
+    }
+
+    @Test
     void replacePersistsBorrowedAssetAndReturnsCanonicalFallbackCard() {
         authenticateAs("u1");
         when(activityMembersRepository.findByOwnerTypeAndOwnerIdAndUserId("event", "event-1", "u1"))

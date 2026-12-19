@@ -28,6 +28,7 @@ public class Asset implements com.raxim.myscoutee.domain.assets.api.AssetOwnersh
 
     @org.springframework.data.mongodb.core.index.Indexed
     private String workspaceGroupId;
+    private java.util.Map<String, String> pendingAssignmentPayment;
     private static final String STATUS_ACTIVE = "A";
     private static final String STATUS_UNDER_REVIEW = "UR";
     private static final String STATUS_BLOCKED = "B";

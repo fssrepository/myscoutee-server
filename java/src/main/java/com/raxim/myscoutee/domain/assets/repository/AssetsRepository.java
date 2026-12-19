@@ -15,6 +15,8 @@ public interface AssetsRepository extends MongoRepository<Asset, String> {
 
     List<Asset> findByAssetIdIn(Collection<String> assetIds);
 
+    boolean existsByAssetIdIn(Collection<String> assetIds);
+
     Optional<Asset> findByOwnerUserIdAndAssetId(String ownerUserId, String assetId);
 
     List<Asset> findByOwnerUserId(String ownerUserId);

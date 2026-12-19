@@ -35,7 +35,7 @@ public class MeetingEvidenceService implements MeetingEvidence {
                 .append("met", true)
                 .append("metEventId", meeting.eventId())
                 .append("eventName", meeting.eventName() == null ? "" : meeting.eventName());
-        Document pairFilter = new Document("mode", "single").append("$or", List.of(
+        Document pairFilter = new Document("mode", "single").append("campaignId", null).append("$or", List.of(
                 new Document("ownerUserId", left).append("relatedUserId", right),
                 new Document("ownerUserId", right).append("relatedUserId", left),
                 new Document("syncKey", syncKey)));

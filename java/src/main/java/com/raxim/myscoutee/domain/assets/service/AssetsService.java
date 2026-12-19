@@ -19,7 +19,9 @@ import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Collections;
 import java.util.Comparator;
+import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -46,10 +48,12 @@ import org.springframework.data.mongodb.core.query.BasicQuery;
 import org.springframework.data.mongodb.core.query.Criteria;
 import org.springframework.data.mongodb.core.query.Query;
 import org.springframework.data.mongodb.core.query.Update;
+import org.springframework.http.HttpStatus;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
 import com.raxim.myscoutee.domain.accounts.api.FriendshipReads;
 import org.springframework.util.StringUtils;
+import org.springframework.web.server.ResponseStatusException;
 
 import com.mongodb.client.result.UpdateResult;
 
@@ -827,9 +831,12 @@ public class AssetsService implements com.raxim.myscoutee.domain.assets.api.Asse
             return null;
         }
 
+        // A successor settles the departing manager's payment on takeover.
+        List<Runnable> payments = prepareAssetRequestPayments(current, next,
+                acceptedSuccessorRemains ? previous : null, null);
         assetsRepository.save(next);
         syncAssetRequestProjection(current, next);
-        syncAssetRequestPayments(current, next);
+        payments.forEach(Runnable::run);
         enqueueScopedAssetPendingRequestNotifications(
                 current,
                 next,
@@ -901,7 +908,9 @@ public class AssetsService implements com.raxim.myscoutee.domain.assets.api.Asse
                 || previousManagerUserId.equals(actorUserId)) {
             return null;
         }
-        if (actorUserId.equals(normalizeId(scopedManagerUserId))) {
+        boolean transferred = actorUserId.equals(normalizeId(scopedManagerUserId));
+        Map<String, String> pending = current.getPendingAssignmentPayment();
+        if (transferred && pending == null) {
             return memberStatusChange(
                     assetId,
                     eventId,
@@ -912,7 +921,7 @@ public class AssetsService implements com.raxim.myscoutee.domain.assets.api.Asse
                     0,
                     0);
         }
-        if (!previousManagerUserId.equals(normalizeId(scopedManagerUserId))) {
+        if (!transferred && !previousManagerUserId.equals(normalizeId(scopedManagerUserId))) {
             return null;
         }
         AssetRequestRecord predecessorRequest = safeRequests(current.getRequests()).stream()
@@ -953,33 +962,48 @@ public class AssetsService implements com.raxim.myscoutee.domain.assets.api.Asse
         next.setAffinity(resolveAssetAffinity(next, actorUserId));
         next.setBoost(resolveAssetBoost(next, actorUserId));
 
-        if (!activitiesResourcesService.transferScopedAssetManager(
-                eventId,
-                subEventId,
-                assetId,
-                previousManagerUserId,
-                actorUserId)) {
+        List<Runnable> payments = prepareAssetRequestPayments(current, next, null, successorPaymentSessionId);
+        boolean paid = paymentReplacement.paymentRequired();
+        if (pending != null && !paid) throw new ResponseStatusException(HttpStatus.CONFLICT);
+        if (paid) {
+            var intent = Map.of("eventId", eventId, "subEventId", subEventId,
+                    "requestId", successorRequest.id(), "predecessor", paymentReplacement.predecessorPaymentId(),
+                    "successor", paymentReplacement.successorPaymentId());
+            if (pending == null) {
+                if (!updateAssetIfSnapshotCurrent(current, new Update().set("pendingAssignmentPayment", intent))) {
+                    throw new ResponseStatusException(HttpStatus.CONFLICT);
+                }
+                next.setVersion(current.getVersion() == null ? 1L : current.getVersion() + 1);
+                next.setPendingAssignmentPayment(intent);
+            } else if (!pending.equals(intent)) {
+                throw new ResponseStatusException(HttpStatus.CONFLICT);
+            }
+        }
+        if (!transferred && !activitiesResourcesService.transferScopedAssetManager(
+                eventId, subEventId, assetId, previousManagerUserId, actorUserId)) {
+            if (paid && pending == null && !actorUserId.equals(activitiesResourcesService
+                    .scopedAssetManagerUserId(eventId, subEventId, assetId))) {
+                next.setUpdatedDate(current.getUpdatedDate());
+                updateAssetIfSnapshotCurrent(next, new Update().unset("pendingAssignmentPayment"));
+            }
             return null;
         }
         try {
+            // Keep the original request available for a retry until its payment changes have succeeded.
+            if (paid) payments.forEach(Runnable::run);
             assetsRepository.save(next);
             syncAssetRequestProjection(current, next);
-            syncAssetRequestPayments(current, next);
-            paymentService.completeAssetPaymentReplacement(
-                    paymentReplacement,
-                    actorUserId,
-                    eventId,
-                    subEventId);
-        } catch (com.raxim.myscoutee.domain.payments.api.AssetPayments.OutcomeUnknown unknown) {
-            // A lost reply can follow a committed replacement/refund. Do not reverse the manager on that assumption.
-            throw unknown;
+            if (!paid) payments.forEach(Runnable::run);
+            paymentService.completeAssetPaymentReplacement(paymentReplacement, actorUserId, eventId, subEventId);
+            if (paid && !updateAssetIfSnapshotCurrent(next, new Update().unset("pendingAssignmentPayment"))) {
+                throw new ResponseStatusException(HttpStatus.CONFLICT);
+            }
         } catch (RuntimeException exception) {
-            activitiesResourcesService.transferScopedAssetManager(
-                    eventId,
-                    subEventId,
-                    assetId,
-                    actorUserId,
-                    previousManagerUserId);
+            // A committed payment or manager change can outlive a lost reply.
+            if (!paid) {
+                activitiesResourcesService.transferScopedAssetManager(
+                        eventId, subEventId, assetId, actorUserId, previousManagerUserId);
+            }
             throw exception;
         }
 
@@ -1134,33 +1158,46 @@ public class AssetsService implements com.raxim.myscoutee.domain.assets.api.Asse
 
         List<Asset> nextDocuments = new ArrayList<>();
         Set<String> retainedIds = new LinkedHashSet<>();
+        List<String> newIds = new ArrayList<>();
         for (AssetDto assetDto : safeAssets(request.assets())) {
             Asset next = toDocument(assetDto, normalizedUserId, existingByAssetId.get(normalizeId(assetDto.id())));
             if (next == null) {
                 continue;
             }
+            if (!retainedIds.add(next.getAssetId())) {
+                throw new ResponseStatusException(HttpStatus.CONFLICT);
+            }
+            if (!existingByAssetId.containsKey(next.getAssetId())) {
+                newIds.add(next.getAssetId());
+            }
             nextDocuments.add(next);
-            retainedIds.add(next.getId());
+        }
+        if (!newIds.isEmpty() && assetsRepository.existsByAssetIdIn(newIds)) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT);
         }
 
         String nowIso = Instant.now().toString();
         List<Asset> toTrash = existing.stream()
                 .filter(Objects::nonNull)
-                .filter(asset -> !retainedIds.contains(asset.getId()))
+                .filter(asset -> !retainedIds.contains(normalizeId(asset.getAssetId())))
                 .filter(asset -> !STATUS_TRASHED.equals(safeText(asset.getStatus())))
                 .map(asset -> toTrashedAsset(asset, normalizedUserId, nowIso))
                 .toList();
+        if (!nextDocuments.isEmpty()) {
+            try {
+                assetsRepository.saveAll(nextDocuments);
+            } catch (DuplicateKeyException conflict) {
+                throw new ResponseStatusException(HttpStatus.CONFLICT, null, conflict);
+            }
+            for (Asset saved : nextDocuments) {
+                syncAssetRequestProjection(existingByAssetId.get(normalizeId(saved.getAssetId())), saved);
+                affinityRecomputeTaskService.enqueueAssetChanged(normalizeId(saved == null ? null : saved.getAssetId()), normalizedUserId);
+            }
+        }
         if (!toTrash.isEmpty()) {
             assetsRepository.saveAll(toTrash);
             for (Asset trashed : toTrash) {
                 handleAssetTrashed(trashed, normalizedUserId);
-            }
-        }
-        if (!nextDocuments.isEmpty()) {
-            assetsRepository.saveAll(nextDocuments);
-            for (Asset saved : nextDocuments) {
-                syncAssetRequestProjection(existingByAssetId.get(normalizeId(saved.getAssetId())), saved);
-                affinityRecomputeTaskService.enqueueAssetChanged(normalizeId(saved == null ? null : saved.getAssetId()), normalizedUserId);
             }
         }
         userActivityCountersService.refreshAssetCountersForUser(normalizedUserId);
@@ -1306,13 +1343,11 @@ public class AssetsService implements com.raxim.myscoutee.domain.assets.api.Asse
         next.setUpdatedUser(normalizedUserId);
         next.setAffinity(resolveAssetAffinity(next, normalizedUserId));
         next.setBoost(resolveAssetBoost(next, normalizedUserId));
-        lifecycleWork.prepare(next, normalizedUserId, true, null, assetTakeOverNotification(current, next, normalizedUserId), current.getOwnerUserId(), normalizedUserId);
+        lifecycleWork.prepareTakeOver(next, normalizedUserId, assetTakeOverNotification(current, next, normalizedUserId),
+                current.getOwnerUserId());
         if (!updateAssetTakeOverIfSnapshotCurrent(current, next)) {
             return null;
         }
-        mongoTemplate.updateMulti(Query.query(Criteria.where("assetId").is(normalizedAssetId)
-                        .and("ownerUserId").is(current.getOwnerUserId())),
-                new Update().set("ownerUserId", normalizedUserId), AssetRequest.class);
         lifecycleWork.deliver(next);
         return toAssetDto(next, resolveOwnersByUserId(List.of(next)), normalizedUserId);
     }
@@ -1338,26 +1373,24 @@ public class AssetsService implements com.raxim.myscoutee.domain.assets.api.Asse
         if (current == null
                 || normalizedTargetUserId.equals(normalizeId(current.getOwnerUserId()))
                 || !canManageAssetMembers(current, normalizedUserId)
-                || !isActiveUser(normalizedTargetUserId)
                 || isAcceptedAssetManagerMember(existingMember.orElse(null))
                 || !isKnownAssetParticipant(current, normalizedTargetUserId, existingMember.orElse(null))) {
             return null;
         }
 
         String nowIso = Instant.now().toString();
-        Member promotedMember = assetMemberships.promote(existingMember.orElse(null),
-                normalizedAssetId, normalizedTargetUserId, normalizedUserId, nowIso);
-        if (promotedMember == null) {
-            return null;
-        }
-
+        AssetProfile target = usersRepository.findByUserId(normalizedTargetUserId).orElse(null);
+        if (!isActiveProfile(target)) return null;
         Asset next = cloneAsset(current);
-        next.setRequests(promotedAssetRequests(current, promotedMember));
+        next.setRequests(promotedAssetRequests(current, normalizedTargetUserId, target, nowIso));
         next.setUpdatedDate(nowIso);
         next.setUpdatedUser(normalizedUserId);
         next.setAffinity(resolveAssetAffinity(next, next.getOwnerUserId()));
         next.setBoost(resolveAssetBoost(next, next.getOwnerUserId()));
-        if (!updateAssetManagerRequestsIfSnapshotCurrent(current, next)) {
+        if (!updateAssetManagerRequestsIfSnapshotCurrent(current, next)) return null;
+        if (assetMemberships.promote(existingMember.orElse(null), normalizedAssetId,
+                normalizedTargetUserId, normalizedUserId, nowIso) == null) {
+            restoreManagerRequests(current, next);
             return null;
         }
         syncAssetRequestProjection(current, next);
@@ -1400,7 +1433,10 @@ public class AssetsService implements com.raxim.myscoutee.domain.assets.api.Asse
         next.setUpdatedDate(Instant.now().toString());
         next.setUpdatedUser(actorId);
         if (!updateAssetManagerRequestsIfSnapshotCurrent(current, next)) return null;
-        member.ifPresent(assetMemberships::delete);
+        if (!assetMemberships.delete(member.orElseThrow())) {
+            restoreManagerRequests(current, next);
+            return null;
+        }
         syncAssetRequestProjection(current, next);
         affinityRecomputeTaskService.enqueueAssetChanged(assetId, actorId);
         enqueueAssetManagerRevokedNotification(next, actorId, targetId);
@@ -1429,6 +1465,14 @@ public class AssetsService implements com.raxim.myscoutee.domain.assets.api.Asse
                 .set("updatedDate", safeText(next.getUpdatedDate()))
                 .set("updatedUser", safeText(next.getUpdatedUser()));
         return updateAssetIfSnapshotCurrent(current, update);
+    }
+
+    private void restoreManagerRequests(Asset previous, Asset written) {
+        // Only undo this exact write. A subsequent asset edit must survive.
+        written.setVersion(previous.getVersion() == null ? 1L : previous.getVersion() + 1);
+        if (!updateAssetManagerRequestsIfSnapshotCurrent(written, previous)) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT);
+        }
     }
 
     private boolean updateAssetManagerRequestsIfSnapshotCurrent(Asset current, Asset next) {
@@ -1648,29 +1692,26 @@ public class AssetsService implements com.raxim.myscoutee.domain.assets.api.Asse
             if (StringUtils.hasText(memberUserId) && !ownerUserId.equals(memberUserId)) {
                 suppliedEntries.add(member);
                 String memberId = normalizeId(member.id());
-                if (StringUtils.hasText(memberId)) {
-                    suppliedByMemberId.put(memberId, member);
+                if (StringUtils.hasText(memberId) && suppliedByMemberId.putIfAbsent(memberId, member) != null) {
+                    throw new ResponseStatusException(HttpStatus.CONFLICT);
                 }
                 suppliedByUserId.computeIfAbsent(memberUserId, ignored -> new ArrayList<>()).add(member);
             }
         }
 
-        AssetRequestBookingRecord scopedBooking = safeRequests(current.getRequests()).stream()
-                .filter(request -> isRequestInScope(request, normalizedEventId, normalizedSubEventId))
-                .map(AssetRequestRecord::booking)
-                .filter(Objects::nonNull)
-                .findFirst()
-                .map(this::cloneRequestBooking)
-                .orElseGet(() -> minimalRequestBooking(normalizedEventId, normalizedSubEventId));
-        Map<String, Long> activeRequestCountByUserId = safeRequests(current.getRequests()).stream()
-                .filter(Objects::nonNull)
-                .filter(request -> isRequestInScope(request, normalizedEventId, normalizedSubEventId))
-                .filter(request -> !isDeletedAssetRequest(request))
-                .collect(Collectors.groupingBy(
-                        request -> normalizeId(request.userId()),
-                        LinkedHashMap::new,
-                        Collectors.counting()));
-        Set<String> retainedMemberIds = new LinkedHashSet<>();
+        AssetRequestBookingRecord scopedBooking = null;
+        Map<String, Integer> activeRequestCountByUserId = new LinkedHashMap<>();
+        for (AssetRequestRecord request : safeRequests(current.getRequests())) {
+            if (isDeletedAssetRequest(request) || !isRequestInScope(request, normalizedEventId, normalizedSubEventId)) {
+                continue;
+            }
+            if (scopedBooking == null) {
+                scopedBooking = request.booking();
+            }
+            activeRequestCountByUserId.merge(normalizeId(request.userId()), 1, Integer::sum);
+        }
+        // Entries without a request ID still represent distinct people.
+        Set<ActivityMemberEntryDto> retained = Collections.newSetFromMap(new IdentityHashMap<>());
         List<AssetRequestRecord> nextRequests = new ArrayList<>();
         for (AssetRequestRecord existing : safeRequests(current.getRequests())) {
             if (existing == null || !isRequestInScope(existing, normalizedEventId, normalizedSubEventId)) {
@@ -1682,14 +1723,18 @@ public class AssetsService implements com.raxim.myscoutee.domain.assets.api.Asse
             String requestId = normalizeId(existing.id());
             String requestUserId = normalizeId(existing.userId());
             ActivityMemberEntryDto supplied = suppliedByMemberId.get(requestId);
-            if (supplied == null && activeRequestCountByUserId.getOrDefault(requestUserId, 0L) == 1L) {
+            if (supplied != null && !requestUserId.equals(normalizeId(supplied.userId()))) {
+                throw new ResponseStatusException(HttpStatus.CONFLICT);
+            }
+            if (supplied == null && !isDeletedAssetRequest(existing)
+                    && activeRequestCountByUserId.getOrDefault(requestUserId, 0) == 1) {
                 List<ActivityMemberEntryDto> sameUserEntries = suppliedByUserId.getOrDefault(requestUserId, List.of());
                 if (sameUserEntries.size() == 1) {
                     supplied = sameUserEntries.get(0);
                 }
             }
             if (supplied != null) {
-                retainedMemberIds.add(normalizeId(supplied.id()));
+                retained.add(supplied);
             }
             if (isDeletedAssetRequest(existing)) {
                 nextRequests.add(existing);
@@ -1716,12 +1761,18 @@ public class AssetsService implements com.raxim.myscoutee.domain.assets.api.Asse
                 nextRequests.add(updated);
             }
         }
+        AssetRequestBookingRecord window = scopedBooking == null
+                ? minimalRequestBooking(normalizedEventId, normalizedSubEventId)
+                : new AssetRequestBookingRecord(normalizedEventId, scopedBooking.eventTitle(), normalizedSubEventId,
+                        scopedBooking.subEventTitle(), scopedBooking.slotKey(), scopedBooking.slotLabel(),
+                        scopedBooking.timeframe(), scopedBooking.startAtIso(), scopedBooking.endAtIso(),
+                        1, null, null, List.of(), null, null);
         for (ActivityMemberEntryDto entry : suppliedEntries) {
-            if (retainedMemberIds.contains(normalizeId(entry.id()))
+            if (retained.contains(entry)
                     || "deleted".equals(normalizeMemberStatus(entry.status()))) {
                 continue;
             }
-            AssetRequestRecord added = toScopedAssetRequest(entry, null, scopedBooking);
+            AssetRequestRecord added = toScopedAssetRequest(entry, null, window);
             if (added != null) {
                 nextRequests.add(added);
             }
@@ -1850,7 +1901,11 @@ public class AssetsService implements com.raxim.myscoutee.domain.assets.api.Asse
         if (!StringUtils.hasText(assetId)) {
             return null;
         }
-        Asset existing = assetsRepository.findByOwnerUserIdAndAssetId(ownerUserId, assetId).orElse(null);
+        Asset existing = assetsRepository.findByAssetId(assetId).orElse(null);
+        if (existing != null && !ownerUserId.equals(normalizeId(existing.getOwnerUserId()))) {
+            if (!accessControlService.canCurrentActorCreateAsset(ownerUserId, assetId)) return null;
+            throw new ResponseStatusException(HttpStatus.CONFLICT);
+        }
         boolean fullAssetWriteAllowed = existing == null
                 ? accessControlService.canCurrentActorCreateAsset(ownerUserId, assetId)
                 : accessControlService.canCurrentActorEditAsset(ownerUserId, assetId);
@@ -1887,7 +1942,12 @@ public class AssetsService implements com.raxim.myscoutee.domain.assets.api.Asse
                 saved = toRequestScopedAsset(existing, proposed, ownerUserId);
             }
         }
-        assetsRepository.save(saved);
+        List<Runnable> payments = prepareAssetRequestPayments(existing, saved, null, null);
+        try {
+            assetsRepository.save(saved);
+        } catch (DuplicateKeyException conflict) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, null, conflict);
+        }
         if (fullAssetWriteAllowed && contentModeration != null) {
             contentModeration.register("asset", saved.getAssetId(), saved.getOwnerUserId(), saved.getTitle(), saved.getImageUrl());
             saved = assetsRepository.findByOwnerUserIdAndAssetId(ownerUserId, saved.getAssetId()).orElse(saved);
@@ -1898,7 +1958,7 @@ public class AssetsService implements com.raxim.myscoutee.domain.assets.api.Asse
         enqueueAssetMembershipTransitionNotifications(existing, saved, actorUserId);
         affinityRecomputeTaskService.enqueueAssetChanged(normalizeId(saved.getAssetId()), ownerUserId);
         adminTelemetryService.record("asset.saved", "assets", normalizeId(saved.getAssetId()), ownerUserId);
-        syncAssetRequestPayments(existing, saved);
+        payments.forEach(Runnable::run);
         userActivityCountersService.refreshAssetCountersForUser(ownerUserId);
         return saved;
     }
@@ -2266,11 +2326,10 @@ public class AssetsService implements com.raxim.myscoutee.domain.assets.api.Asse
         return request != null && "borrow".equals(normalizeAssetRequestKind(request.requestKind()));
     }
 
-    private void syncAssetRequestPayments(Asset existing, Asset saved) {
-        if (saved == null) {
-            return;
-        }
-
+    private List<Runnable> prepareAssetRequestPayments(
+            Asset existing, Asset saved, AssetRequestRecord deferred, String validatedSuccessorSession) {
+        List<Runnable> changes = new ArrayList<>();
+        String assetId = normalizeId(saved.getAssetId());
         PricingCancellationPolicyDto nextCancellationPolicy = saved.getPricing() == null
                 ? null
                 : saved.getPricing().cancellationPolicy();
@@ -2278,39 +2337,29 @@ public class AssetsService implements com.raxim.myscoutee.domain.assets.api.Asse
                 ? nextCancellationPolicy
                 : existing.getPricing().cancellationPolicy();
 
-        Map<String, AssetRequestRecord> previousByRequestId = new LinkedHashMap<>();
-        for (AssetRequestRecord request : safeRequests(existing == null ? null : existing.getRequests())) {
-            String requestId = normalizeId(request == null ? null : request.id());
-            if (StringUtils.hasText(requestId)) {
-                previousByRequestId.put(requestId, request);
-            }
-        }
-
-        Map<String, AssetRequestRecord> nextByRequestId = new LinkedHashMap<>();
-        for (AssetRequestRecord request : safeRequests(saved.getRequests())) {
-            String requestId = normalizeId(request == null ? null : request.id());
-            if (StringUtils.hasText(requestId)) {
-                nextByRequestId.put(requestId, request);
-            }
-        }
-
-        for (AssetRequestRecord nextRequest : nextByRequestId.values()) {
+        Map<String, AssetRequestRecord> previous = requestsById(existing == null ? null : existing.getRequests());
+        if (deferred != null) previous.remove(normalizeId(deferred.id()));
+        for (AssetRequestRecord nextRequest : safeRequests(saved.getRequests())) {
+            if (nextRequest == null || isDeletedAssetRequest(nextRequest)) continue;
+            AssetRequestRecord prior = previous.remove(normalizeId(nextRequest.id()));
+            AssetRequestRecord previousRequest = prior != null && isDeletedAssetRequest(prior) ? null : prior;
             String nextPaymentSessionId = assetRequestPaymentSessionId(nextRequest);
-            if (!StringUtils.hasText(nextPaymentSessionId)) {
-                continue;
-            }
+            if (!StringUtils.hasText(nextPaymentSessionId)) continue;
 
-            AssetRequestRecord previousRequest = previousByRequestId.get(normalizeId(nextRequest.id()));
             String previousPaymentSessionId = assetRequestPaymentSessionId(previousRequest);
-            if (StringUtils.hasText(previousPaymentSessionId) && !nextPaymentSessionId.equals(previousPaymentSessionId)) {
-                paymentService.cancelAssetBooking(
-                        previousPaymentSessionId,
-                        assetRequestBookingStartAtIso(previousRequest),
-                        previousCancellationPolicy);
+            boolean changed = !nextPaymentSessionId.equals(previousPaymentSessionId);
+            if (!changed && !Objects.equals(normalizeId(nextRequest.userId()), normalizeId(previousRequest.userId()))) {
+                throw new ResponseStatusException(HttpStatus.FORBIDDEN);
             }
-
-            if (!nextPaymentSessionId.equals(previousPaymentSessionId)) {
-                paymentService.recordAssetBooking(
+            if (!changed && !hasAssetBookingPriceRevision(previousRequest, nextRequest)) continue;
+            if (!nextPaymentSessionId.equals(validatedSuccessorSession)) {
+                requireAssetPayment(nextPaymentSessionId, nextRequest, assetId);
+            }
+            if (changed) {
+                if (StringUtils.hasText(previousPaymentSessionId)) {
+                    prepareCancellation(changes, previousRequest, assetId, previousCancellationPolicy);
+                }
+                changes.add(() -> paymentService.recordAssetBooking(
                         nextPaymentSessionId,
                         normalizeId(nextRequest.userId()),
                         normalizeId(saved.getAssetId()),
@@ -2319,9 +2368,9 @@ public class AssetsService implements com.raxim.myscoutee.domain.assets.api.Asse
                         safeNullableText(nextRequest.booking().endAtIso()),
                         nextCancellationPolicy,
                         normalizeId(nextRequest.booking().eventId()),
-                        normalizeId(nextRequest.booking().subEventId()));
-            } else if (hasAssetBookingPriceRevision(previousRequest, nextRequest)) {
-                paymentService.recordAssetBookingPriceRevision(
+                        normalizeId(nextRequest.booking().subEventId())));
+            } else {
+                changes.add(() -> paymentService.recordAssetBookingPriceRevision(
                         nextPaymentSessionId,
                         normalizeId(nextRequest.userId()),
                         normalizeId(saved.getAssetId()),
@@ -2333,24 +2382,29 @@ public class AssetsService implements com.raxim.myscoutee.domain.assets.api.Asse
                                 nextRequest.booking().previousTotalAmount(),
                                 previousRequest.booking().totalAmount()),
                         nextRequest.booking().totalAmount(),
-                        nextRequest.booking().currency());
+                        nextRequest.booking().currency()));
             }
         }
+        for (AssetRequestRecord removed : previous.values()) {
+            if (!isDeletedAssetRequest(removed)) {
+                prepareCancellation(changes, removed, assetId, previousCancellationPolicy);
+            }
+        }
+        return changes;
+    }
 
-        for (AssetRequestRecord previousRequest : previousByRequestId.values()) {
-            String previousRequestId = normalizeId(previousRequest == null ? null : previousRequest.id());
-            if (StringUtils.hasText(previousRequestId) && nextByRequestId.containsKey(previousRequestId)) {
-                continue;
-            }
-            String previousPaymentSessionId = assetRequestPaymentSessionId(previousRequest);
-            if (!StringUtils.hasText(previousPaymentSessionId)) {
-                continue;
-            }
-            paymentService.cancelAssetBooking(
-                    previousPaymentSessionId,
-                    assetRequestBookingStartAtIso(previousRequest),
-                    previousCancellationPolicy);
+    private void requireAssetPayment(String session, AssetRequestRecord request, String assetId) {
+        if (!paymentService.matchesAssetBooking(session, normalizeId(request.userId()), assetId)) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN);
         }
+    }
+
+    private void prepareCancellation(List<Runnable> changes, AssetRequestRecord previous,
+                                     String assetId, PricingCancellationPolicyDto policy) {
+        String session = assetRequestPaymentSessionId(previous);
+        if (!StringUtils.hasText(session)) return;
+        requireAssetPayment(session, previous, assetId);
+        changes.add(() -> paymentService.cancelAssetBooking(session, assetRequestBookingStartAtIso(previous), policy));
     }
 
     private Asset toDocument(AssetDetailDto dto, String ownerUserId, Asset current) {
@@ -2398,7 +2452,9 @@ public class AssetsService implements com.raxim.myscoutee.domain.assets.api.Asse
     private Asset initializeAssetDocument(Asset current, String assetId, String ownerUserId, String type) {
         Asset next = current == null ? new Asset() : cloneAsset(current);
         next.setId(current == null ? new ObjectId().toHexString() : current.getId());
-        next.setSyncKey(current != null && StringUtils.hasText(current.getSyncKey()) ? current.getSyncKey().trim() : UUID.randomUUID().toString());
+        // All writers compete on the existing unique sync key, even across owners.
+        next.setSyncKey(current != null && StringUtils.hasText(current.getSyncKey())
+                ? current.getSyncKey().trim() : "asset:" + assetId);
         next.setAssetId(assetId);
         next.setOwnerUserId(ownerUserId);
         next.setType(type);
@@ -2451,6 +2507,8 @@ public class AssetsService implements com.raxim.myscoutee.domain.assets.api.Asse
         clone.setVisibility(source.getVisibility());
         clone.setVersion(source.getVersion());
         clone.setLifecycleWork(source.getLifecycleWork());
+        clone.setWorkspaceGroupId(source.getWorkspaceGroupId());
+        clone.setPendingAssignmentPayment(source.getPendingAssignmentPayment());
         clone.setStatus(source.getStatus());
         clone.setModerationStatus(source.getModerationStatus());
         clone.setModerationPreviousStatus(source.getModerationPreviousStatus());
@@ -2616,7 +2674,7 @@ public class AssetsService implements com.raxim.myscoutee.domain.assets.api.Asse
         if ("pending".equals(normalized)) {
             return "pending";
         }
-        if ("deleted".equals(normalized)) {
+        if ("deleted".equals(normalized) || "removed".equals(normalized)) {
             return "deleted";
         }
         return "accepted";
@@ -3123,25 +3181,31 @@ public class AssetsService implements com.raxim.myscoutee.domain.assets.api.Asse
         if (member == null || !StringUtils.hasText(normalizeId(member.getUserId()))) {
             return null;
         }
-        AssetProfile user = usersRepository.findByUserId(normalizeId(member.getUserId())).orElse(null);
-        String status = "pending".equals(safeText(member.getStatus())) ? "pending" : "accepted";
+        String userId = normalizeId(member.getUserId());
+        return toAssetRequest(userId, usersRepository.findByUserId(userId).orElse(null),
+                member.getStatus(), member.getRequestKind(), member.getActionAtIso(), existing);
+    }
+
+    private AssetRequestRecord toAssetRequest(String userId, AssetProfile user, String memberStatus,
+            String kind, String at, AssetRequestRecord existing) {
+        String status = "pending".equals(safeText(memberStatus)) ? "pending" : "accepted";
         String note = "pending".equals(status)
                 ? "Awaiting owner confirmation."
                 : "Approved and synced with the plan.";
         return new AssetRequestRecord(
                 existing != null && StringUtils.hasText(existing.id()) ? existing.id().trim() : UUID.randomUUID().toString(),
-                normalizeId(member.getUserId()),
-                user == null ? normalizeId(member.getUserId()) : safeText(user.getName()),
-                user == null ? initialsFromText(normalizeId(member.getUserId())) : safeText(user.getInitials()),
+                userId,
+                user == null ? userId : safeText(user.getName()),
+                user == null ? initialsFromText(userId) : safeText(user.getInitials()),
                 user == null ? "man" : normalizeGender(user.getGender()),
                 status,
                 note,
                 existing != null
                         ? normalizeAssetRequestKind(existing.requestKind())
-                        : assetRequestKindForMember(member.getRequestKind()),
+                        : assetRequestKindForMember(kind),
                 existing != null
                         ? safeNullableText(existing.requestedAtIso())
-                        : safeNullableText(normalizeDateTime(member.getActionAtIso(), Instant.now().toString())),
+                        : safeNullableText(normalizeDateTime(at, Instant.now().toString())),
                 existing != null ? cloneRequestBooking(existing.booking()) : null);
     }
 
@@ -3666,11 +3730,8 @@ public class AssetsService implements com.raxim.myscoutee.domain.assets.api.Asse
         return userIds;
     }
 
-    private List<AssetRequestRecord> promotedAssetRequests(Asset current, Member member) {
-        String targetUserId = normalizeId(member == null ? null : member.getUserId());
-        if (!StringUtils.hasText(targetUserId)) {
-            return safeRequests(current == null ? null : current.getRequests());
-        }
+    private List<AssetRequestRecord> promotedAssetRequests(
+            Asset current, String targetUserId, AssetProfile target, String nowIso) {
         List<AssetRequestRecord> nextRequests = new ArrayList<>();
         boolean promotedExistingRequest = false;
         for (AssetRequestRecord request : safeRequests(current == null ? null : current.getRequests())) {
@@ -3679,23 +3740,21 @@ public class AssetsService implements com.raxim.myscoutee.domain.assets.api.Asse
                 continue;
             }
             if (targetUserId.equals(normalizeId(request == null ? null : request.userId()))) {
-                nextRequests.add(promotedAssetRequest(current, request, member));
+                nextRequests.add(promotedAssetRequest(request, targetUserId, target, nowIso));
                 promotedExistingRequest = true;
             } else if (request != null) {
                 nextRequests.add(request);
             }
         }
         if (!promotedExistingRequest) {
-            nextRequests.add(promotedAssetRequest(current, null, member));
+            nextRequests.add(promotedAssetRequest(null, targetUserId, target, nowIso));
         }
         return nextRequests;
     }
 
-    private AssetRequestRecord promotedAssetRequest(Asset asset, AssetRequestRecord existing, Member member) {
-        AssetRequestRecord base = toAssetRequest(member, existing);
-        if (base == null) {
-            return existing;
-        }
+    private AssetRequestRecord promotedAssetRequest(
+            AssetRequestRecord existing, String targetUserId, AssetProfile target, String nowIso) {
+        AssetRequestRecord base = toAssetRequest(targetUserId, target, MEMBER_STATUS_ACCEPTED, null, nowIso, existing);
         return new AssetRequestRecord(
                 base.id(),
                 base.userId(),
@@ -3706,7 +3765,7 @@ public class AssetsService implements com.raxim.myscoutee.domain.assets.api.Asse
                 "Promoted to asset manager.",
                 normalizeAssetRequestKind(base.requestKind()),
                 safeNullableText(base.requestedAtIso()),
-                existing != null ? cloneRequestBooking(existing.booking()) : base.booking());
+                base.booking());
     }
 
     private Asset toTrashedAsset(Asset current, String actorUserId, String nowIso) {
@@ -4297,7 +4356,7 @@ public class AssetsService implements com.raxim.myscoutee.domain.assets.api.Asse
 
         Map<String, AssetRequestRecord> nextById = requestsById(next.getRequests());
         for (AssetRequestRecord previousRequest : safeRequests(previous == null ? null : previous.getRequests())) {
-            if (previousRequest == null) continue;
+            if (previousRequest == null || isDeletedAssetRequest(previousRequest)) continue;
             String requestId = normalizeId(previousRequest.id());
             String memberUserId = normalizeId(previousRequest.userId());
             if (!StringUtils.hasText(requestId)
@@ -4724,18 +4783,19 @@ public class AssetsService implements com.raxim.myscoutee.domain.assets.api.Asse
     }
 
     private boolean isActiveUser(String userId) {
-        return usersRepository.findByUserId(normalizeId(userId))
-                .map(user -> {
-                    String profileStatus = safeText(user.getProfileStatus());
-                    String status = safeText(user.getStatus());
-                    return !"blocked".equals(profileStatus)
-                            && !"deleted".equals(profileStatus)
-                            && !"inactive".equals(profileStatus)
-                            && !STATUS_BLOCKED.equalsIgnoreCase(status)
-                            && !STATUS_DELETED.equalsIgnoreCase(status)
-                            && !STATUS_INACTIVE.equalsIgnoreCase(status);
-                })
-                .orElse(false);
+        return usersRepository.findByUserId(normalizeId(userId)).map(this::isActiveProfile).orElse(false);
+    }
+
+    private boolean isActiveProfile(AssetProfile user) {
+        if (user == null) return false;
+        String profileStatus = safeText(user.getProfileStatus());
+        String status = safeText(user.getStatus());
+        return !"blocked".equals(profileStatus)
+                && !"deleted".equals(profileStatus)
+                && !"inactive".equals(profileStatus)
+                && !STATUS_BLOCKED.equalsIgnoreCase(status)
+                && !STATUS_DELETED.equalsIgnoreCase(status)
+                && !STATUS_INACTIVE.equalsIgnoreCase(status);
     }
 
     private String assetTitle(Asset asset) {

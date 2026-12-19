@@ -181,7 +181,7 @@ func allowRequestChanges(ctx context.Context, db *mongo.Database, user, before, 
 	return full || rules != nil, nil
 }
 
-func requestPayments(ctx context.Context, db *mongo.Database, before, patch bson.M) (payments.AssetPayments, int) {
+func requestPayments(ctx context.Context, db *mongo.Database, before, patch bson.M, deferred string) (payments.AssetPayments, int) {
 	policy := func(row bson.M) any { p, _ := row["pricing"].(bson.M); return p["cancellationPolicy"] }
 	newPolicy, oldPolicy := policy(before), policy(before)
 	if _, ok := patch["pricing"]; ok {
@@ -196,14 +196,27 @@ func requestPayments(ctx context.Context, db *mongo.Database, before, patch bson
 	}
 	var changes payments.AssetPayments
 	prior := requestsByID(assetRequests(before))
+	if deferred != "" {
+		delete(prior, deferred)
+	}
 	for _, next := range assetRequests(patch) {
+		if deletedRequest(next) {
+			continue
+		}
 		key := requestID(next)
-		if code := changes.Prepare(ctx, db, id, prior[key], next, oldPolicy, newPolicy); code != 200 {
+		old := prior[key]
+		if deletedRequest(old) {
+			old = nil
+		}
+		if code := changes.Prepare(ctx, db, id, old, next, oldPolicy, newPolicy); code != 200 {
 			return nil, code
 		}
 		delete(prior, key)
 	}
 	for _, old := range prior {
+		if deletedRequest(old) {
+			continue
+		}
 		if code := changes.Prepare(ctx, db, id, old, nil, oldPolicy, newPolicy); code != 200 {
 			return nil, code
 		}

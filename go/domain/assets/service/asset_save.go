@@ -48,13 +48,17 @@ func (w AssetLifecycleWork) saveAsset(ctx context.Context, user bson.M, q dto.As
 		return nil, 503
 	}
 	filter := bson.M{"assetId": id, "ownerUserId": owner}
-	row, err := store.One[bson.M](db.Collection("assets").FindOne(ctx, filter))
+	lookup := filter
+	if editor != nil {
+		lookup = bson.M{"assetId": id}
+	}
+	row, err := store.One[bson.M](db.Collection("assets").FindOne(ctx, lookup))
 	if err != nil {
 		return nil, 503
 	}
 	var before bson.M
 	key := "asset.create"
-	if row != nil {
+	if row != nil && text(*row, "ownerUserId") == owner {
 		before = *row
 		key = "asset.edit"
 	} else if editor == nil {
@@ -65,12 +69,12 @@ func (w AssetLifecycleWork) saveAsset(ctx context.Context, user bson.M, q dto.As
 		return nil, 503
 	}
 	full = full && text(before, "ownerReleasedAtIso") == ""
-	if row == nil {
+	if before == nil {
 		if !full {
 			return nil, 200
 		}
-		if code := checkNewAssetIDs(ctx, db, []string{id}); code != 200 {
-			return nil, code
+		if row != nil {
+			return nil, 409
 		}
 	}
 	profiles, err := requestProfiles(ctx, db, []string{owner})
@@ -107,7 +111,7 @@ func (w AssetLifecycleWork) saveAsset(ctx context.Context, user bson.M, q dto.As
 			return nil, 503
 		}
 	}
-	payments, code := requestPayments(ctx, db, before, patch)
+	payments, code := requestPayments(ctx, db, before, patch, "")
 	if code != 200 {
 		return nil, code
 	}
@@ -131,7 +135,7 @@ func (w AssetLifecycleWork) saveAsset(ctx context.Context, user bson.M, q dto.As
 	if syncAssetRequestProjection(ctx, db, before, saved) != nil || change.Notify(ctx, db, "", "", actor, w.Outbox) != nil || affinity.AssetRequestsChanged(ctx, db, id, owner) != nil {
 		return nil, 503
 	}
-	if code = payments.Apply(ctx, db, text(saved, "title")); code != 200 {
+	if code = payments.Apply(ctx, db, text(saved, "title"), w.Outbox.Demo); code != 200 {
 		return nil, code
 	}
 	if w.Refresh(ctx, db, owner) != nil {

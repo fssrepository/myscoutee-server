@@ -315,6 +315,9 @@ public class PromotionalEmailPlannerService {
             emailQueuedCount += 1;
             recordDelivery(runId, rule, user, "email", "queued", "Email fallback queued.");
         }
+        if (Thread.currentThread().isInterrupted()) {
+            throw new IllegalStateException("Scheduled email campaign was cancelled.");
+        }
         if (!itemsToQueue.isEmpty()) {
             emailOutboxRepository.saveAll(itemsToQueue);
         }

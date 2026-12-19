@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"context"
 	"errors"
-	store "github.com/fssrepository/myscoutee-base/server/go/common/mongo"
 	"github.com/fssrepository/myscoutee-base/server/go/common/util"
 	accounts "github.com/fssrepository/myscoutee-base/server/go/domain/accounts/service"
 	notify "github.com/fssrepository/myscoutee-base/server/go/domain/notifications/api"
@@ -15,9 +14,7 @@ import (
 	"github.com/fssrepository/myscoutee-server/go/domain/events/mapper"
 	"go.mongodb.org/mongo-driver/v2/bson"
 	"go.mongodb.org/mongo-driver/v2/mongo"
-	"go.mongodb.org/mongo-driver/v2/mongo/options"
 	"maps"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -552,24 +549,6 @@ func finalWinners(state dto.EventLeaderboardState) ([]string, string) {
 	return ids, prefix + "Winners: " + summary + "."
 }
 
-func stageRecipients(ctx context.Context, db *mongo.Database, id string, fallback []string) ([]string, error) {
-	if id == "" {
-		return fallback, nil
-	}
-	rows, err := store.Find[bson.M](ctx, db.Collection("activityMembers"), bson.M{"ownerType": "group", "status": "accepted", "ownerId": bson.M{"$regex": "^" + regexp.QuoteMeta(id) + ":group:"}}, options.Find().SetProjection(bson.M{"userId": 1}))
-	if err != nil {
-		return nil, err
-	}
-	var recipients []string
-	for _, m := range rows {
-		recipients = append(recipients, memberText(m, "userId"))
-	}
-	if recipients = util.DistinctIDs(recipients); len(recipients) == 0 {
-		return fallback, nil
-	}
-	return recipients, nil
-}
-
 func stagePayload(event, stage bson.M) (map[string]string, error) {
 	items, err := mapper.RuntimeStages(event)
 	if err != nil {
@@ -603,7 +582,7 @@ func stageLabels(base map[string]string, key, tone string) map[string]string {
 	return p
 }
 
-func (c *StageChange) Delivery(ctx context.Context, db *mongo.Database, user bson.M) (StageDelivery, error) {
+func (c *StageChange) Delivery(ctx context.Context, db *mongo.Database, _ bson.M) (StageDelivery, error) {
 	var d StageDelivery
 	if !c.Allowed {
 		return d, nil
@@ -617,6 +596,13 @@ func (c *StageChange) Delivery(ctx context.Context, db *mongo.Database, user bso
 	admins = util.DistinctIDs(append(slices.Clone(admins), memberText(a.Event, "creatorUserId")))
 	members, _ := a.Before["acceptedMemberUserIds"].([]string)
 	audience := util.DistinctIDs(append(slices.Clone(admins), members...))
+	if c.Owner != a.ID && (d.Status == "S" || d.Status == "SR") {
+		var err error
+		audience, err = stageEventMembers(ctx, db, c.Owner)
+		if err != nil {
+			return d, err
+		}
+	}
 	send := func(actor, kind, scope string, recipients []string, subject, body string, payload map[string]string) {
 		if len(recipients) == 0 {
 			return
@@ -632,9 +618,23 @@ func (c *StageChange) Delivery(ctx context.Context, db *mongo.Database, user bso
 		if err != nil {
 			return d, err
 		}
-		participants, err := stageRecipients(ctx, db, id, audience)
+		view := audienceOnly
+		if d.Status == "F" && c.Index == len(c.Items)-1 {
+			view = tournamentBoard
+		}
+		state, err := readLeaderboard(ctx, db, nil, c.Owner, id, view)
 		if err != nil {
 			return d, err
+		}
+		participants := stageParticipants(state)
+		if len(state.Groups) == 0 {
+			participants = audience
+			if c.Owner != a.ID {
+				participants, err = stageEventMembers(ctx, db, c.Owner)
+				if err != nil {
+					return d, err
+				}
+			}
 		}
 		others := slices.DeleteFunc(slices.Clone(participants), func(uid string) bool { return uid == a.Actor })
 		switch d.Action {
@@ -649,10 +649,6 @@ func (c *StageChange) Delivery(ctx context.Context, db *mongo.Database, user bso
 			send(a.Actor, "event-stage-finalized", "event-stage-participants", others, title+" finalized", title+" has been finalized.", stageLabels(payload, "stage.finalized", "info"))
 			d.Chat = title + " was finalized."
 			if c.Index == len(c.Items)-1 {
-				state, err := Leaderboard(ctx, db, user, a.ID, id)
-				if err != nil {
-					state = dto.EventLeaderboardState{}
-				}
 				winners, chat := finalWinners(state)
 				d.Chat = chat
 				recipients := map[string]bool{}

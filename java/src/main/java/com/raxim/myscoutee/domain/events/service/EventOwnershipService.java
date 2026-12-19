@@ -1,5 +1,8 @@
 package com.raxim.myscoutee.domain.events.service;
 
+import com.raxim.myscoutee.domain.notifications.api.NotificationDelivery.NotificationIntent;
+import com.raxim.myscoutee.domain.events.dto.EventLifecycleWorkDto;
+
 import java.util.List;
 import org.springframework.stereotype.Service;
 import org.springframework.data.mongodb.core.MongoTemplate;
@@ -91,11 +94,16 @@ public class EventOwnershipService implements EventOwnership, com.raxim.myscoute
     public List<ActivityEvent> activeOriginalEventsByCreators(java.util.Collection<String> creators) { return mongo.find(Query.query(Criteria.where("creatorUserId").in(creators).and("status").is("A").and("generated").ne(true)), ActivityEvent.class); }
     public List<ActivityEvent> storedEventsBySources(java.util.Collection<String> sources) { return mongo.find(Query.query(Criteria.where("sourceId").in(sources)), ActivityEvent.class); }
     public boolean updateStatusIfSnapshotCurrent(EventOwnership.Event event, String nextStatus, String previousStatus) {
-        return event != null && updateStatusVersionIfCurrent(new EventVersionDto(event.getId(), event.getUpdatedDate()), nextStatus, previousStatus);
+        return event != null && updateStatusVersionIfCurrent(new EventVersionDto(event.getId(), event.getUpdatedDate()), nextStatus, previousStatus, null, null);
     }
-    @Override public boolean updateStatusVersionIfCurrent(EventVersionDto version, String nextStatus, String previousStatus) {
+    @Override public boolean updateStatusVersionIfCurrent(EventVersionDto version, String nextStatus,
+            String previousStatus, Long expectedVersion, NotificationIntent notification) {
+        boolean available = previousStatus == null;
+        var work = expectedVersion == null ? null : new EventLifecycleWorkDto(
+                java.util.UUID.randomUUID().toString(), expectedVersion + 1, "", available, available ? null : nextStatus,
+                null, null, java.util.List.of(), true, notification);
         return version != null && com.raxim.myscoutee.common.config.mongo.MongoStatusUpdates.updateIfCurrent(
-                mongo, ActivityEvent.class, version.id(), version.updatedDate(), nextStatus, previousStatus);
+                mongo, ActivityEvent.class, version.id(), version.updatedDate(), nextStatus, previousStatus, expectedVersion, work);
     }
     public EventJobScopeDto findJobScope(String sourceId) {
         var row = mongo.findOne(Query.query(Criteria.where("sourceId").is(sourceId)), org.bson.Document.class, "events");

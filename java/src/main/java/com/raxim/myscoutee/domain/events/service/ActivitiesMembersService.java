@@ -608,6 +608,59 @@ public class ActivitiesMembersService implements com.raxim.myscoutee.domain.even
         }
         List<ActivityMember> storedMembers = activityMembersRepository
                 .findByOwnerTypeAndOwnerId(normalizedOwnerType, normalizedOwnerId);
+        return memberStates(storedMembers, storedMemberNames(storedMembers));
+    }
+
+    // Internal scoring uses the saved roster, independent of the current HTTP viewer.
+    Map<String, Map<String, StoredMemberState>> tournamentMembers(String owner, Map<String, String> rooms,
+            Map<String, String> groups, boolean includeNames) {
+        if (rooms.isEmpty()) return Map.of();
+        var roomRows = membersByOwner(OWNER_TYPE_EVENT, rooms.values());
+        var missing = new LinkedHashSet<String>();
+        rooms.forEach((id, room) -> {
+            if (!roomRows.containsKey(room)) {
+                missing.add(groups.get(id));
+                missing.add(id);
+            }
+        });
+        var groupRows = membersByOwner(OWNER_TYPE_GROUP, missing);
+        Map<String, List<ActivityMember>> selected = new LinkedHashMap<>();
+        Set<String> eventMembers = null;
+        for (var entry : rooms.entrySet()) {
+            String id = entry.getKey();
+            var rows = roomRows.get(entry.getValue());
+            if (rows == null) rows = groupRows.get(groups.get(id));
+            if (rows == null && groupRows.containsKey(id)) {
+                // Older group IDs have no event prefix. Only trust members of this occurrence.
+                if (eventMembers == null) {
+                    eventMembers = new LinkedHashSet<>();
+                    for (var member : activityMembersRepository.findByOwnerTypeAndOwnerId(OWNER_TYPE_EVENT, owner)) {
+                        if (STATUS_ACCEPTED.equals(normalizeStatus(member.getStatus()))) eventMembers.add(normalizeId(member.getUserId()));
+                    }
+                }
+                Set<String> eligible = eventMembers;
+                rows = groupRows.get(id).stream().filter(row -> eligible.contains(normalizeId(row.getUserId()))).toList();
+                if (rows.isEmpty()) continue;
+            }
+            if (rows != null) selected.put(id, rows);
+        }
+        Map<String, String> names = includeNames ? storedMemberNames(selected.values().stream().flatMap(List::stream).toList()) : Map.of();
+        Map<String, Map<String, StoredMemberState>> result = new LinkedHashMap<>();
+        selected.forEach((id, rows) -> result.put(id, memberStates(rows, names)));
+        return result;
+    }
+
+    private Map<String, List<ActivityMember>> membersByOwner(String type, Collection<String> ids) {
+        var result = new LinkedHashMap<String, List<ActivityMember>>();
+        if (!ids.isEmpty()) {
+            for (var row : activityMembersRepository.findByOwnerTypeAndOwnerIdIn(type, ids)) {
+                if (row != null) result.computeIfAbsent(normalizeId(row.getOwnerId()), key -> new ArrayList<>()).add(row);
+            }
+        }
+        return result;
+    }
+
+    private Map<String, String> storedMemberNames(List<ActivityMember> storedMembers) {
         LinkedHashSet<String> userIds = storedMembers.stream()
                 .filter(Objects::nonNull)
                 .map(ActivityMember::getUserId)
@@ -624,6 +677,10 @@ public class ActivitiesMembersService implements com.raxim.myscoutee.domain.even
                 }
             }
         }
+        return namesByUserId;
+    }
+
+    private Map<String, StoredMemberState> memberStates(List<ActivityMember> storedMembers, Map<String, String> namesByUserId) {
         Map<String, StoredMemberState> statesByUserId = new LinkedHashMap<>();
         for (ActivityMember member : storedMembers) {
             if (member == null) { continue; }
@@ -634,7 +691,7 @@ public class ActivitiesMembersService implements com.raxim.myscoutee.domain.even
                         firstNonBlank(namesByUserId.get(userId), userId)));
             }
         }
-        return Map.copyOf(statesByUserId);
+        return java.util.Collections.unmodifiableMap(statesByUserId);
     }
 
     public boolean pendingInvitationRequiresAdminApproval(String eventId, String userId) {
@@ -838,16 +895,7 @@ public class ActivitiesMembersService implements com.raxim.myscoutee.domain.even
             return Map.of();
         }
 
-        Map<String, List<ActivityMember>> membersByOwnerId = new LinkedHashMap<>();
-        for (ActivityMember member : activityMembersRepository.findByOwnerTypeAndOwnerIdIn(normalizedOwnerType, normalizedOwnerIds)) {
-            if (member == null) {
-                continue;
-            }
-            String ownerId = normalizeId(member.getOwnerId());
-            if (StringUtils.hasText(ownerId)) {
-                membersByOwnerId.computeIfAbsent(ownerId, key -> new ArrayList<>()).add(member);
-            }
-        }
+        var membersByOwnerId = membersByOwner(normalizedOwnerType, normalizedOwnerIds);
 
         Map<String, OwnerMembersSnapshot> result = new LinkedHashMap<>();
         for (String ownerId : normalizedOwnerIds) {
@@ -1019,26 +1067,33 @@ public class ActivitiesMembersService implements com.raxim.myscoutee.domain.even
                 existingByUserId.put(memberUserId, member);
             }
         }
+        Map<String, ActivityMemberEntryDto> requestedByUserId = new LinkedHashMap<>();
+        for (ActivityMemberEntryDto entry : safeMembers(request.members())) {
+            String userId = normalizeId(entry == null ? null : entry.userId());
+            if (StringUtils.hasText(userId) && requestedByUserId.putIfAbsent(userId, entry) != null) {
+                throw new ResponseStatusException(HttpStatus.CONFLICT);
+            }
+        }
         if (OWNER_TYPE_EVENT.equals(ownerType)
                 && !accessControlService.canManageEventMembers(ownerId, actorUserId)
                 && !isAcceptedMemberInvitationOnlyReplacement(
                     ownerId,
                     actorUserId,
-                    request.members(),
+                    requestedByUserId,
                     existingByUserId)) {
             throw new ResponseStatusException(
                     HttpStatus.FORBIDDEN,
                     "Authenticated user may only add invitations for this event.");
         }
         if (OWNER_TYPE_EVENT.equals(ownerType)) {
-            validateEventMemberReplacement(ownerId, actorUserId, request.members(), existingByUserId);
+            validateEventMemberReplacement(ownerId, actorUserId, requestedByUserId, existingByUserId);
         } else {
             validateManagedOwnerMemberReplacement(
                     ownerType,
                     ownerId,
                     actorUserId,
                     scopedEventId,
-                    request.members(),
+                    requestedByUserId,
                     existingByUserId);
         }
 
@@ -1046,18 +1101,14 @@ public class ActivitiesMembersService implements com.raxim.myscoutee.domain.even
         boolean organizerInvitation = invitationEvent != null
                 && canManageOwnerMembers(ownerType, ownerId, actorUserId);
         List<ActivityMember> nextDocuments = new ArrayList<>();
-        for (ActivityMemberEntryDto entry : safeMembers(request.members())) {
-            String memberUserId = normalizeId(entry.userId());
-            if (!StringUtils.hasText(memberUserId)) {
-                continue;
+        for (var requested : requestedByUserId.entrySet()) {
+            String memberUserId = requested.getKey();
+            ActivityMemberEntryDto entry = requested.getValue();
+            ActivityMember keyed = existingBySyncKey.get(normalizeId(entry.id()));
+            if (keyed != null && !memberUserId.equals(normalizeId(keyed.getUserId()))) {
+                throw new ResponseStatusException(HttpStatus.CONFLICT);
             }
-
-            ActivityMember current = StringUtils.hasText(normalizeId(entry.id()))
-                    ? existingBySyncKey.get(normalizeId(entry.id()))
-                    : null;
-            if (current == null) {
-                current = existingByUserId.get(memberUserId);
-            }
+            ActivityMember current = existingByUserId.get(memberUserId);
 
             ActivityMember next = current == null ? new ActivityMember() : cloneMember(current);
             next.setId(current == null ? new ObjectId().toHexString() : current.getId());
@@ -3298,21 +3349,13 @@ public class ActivitiesMembersService implements com.raxim.myscoutee.domain.even
     private void validateEventMemberReplacement(
             String eventId,
             String actorUserId,
-            List<ActivityMemberEntryDto> requestedMembers,
+            Map<String, ActivityMemberEntryDto> requestedByUserId,
             Map<String, ActivityMember> existingByUserId) {
         ActivityEvent event = findPreferredEventRecord(eventId);
         String creatorUserId = normalizeId(event == null ? null : event.getCreatorUserId());
         String normalizedActorUserId = normalizeId(actorUserId);
         boolean actorIsOwner = StringUtils.hasText(creatorUserId) && creatorUserId.equals(normalizedActorUserId);
         boolean actorIsAdmin = isEventAdminUser(eventId, normalizedActorUserId);
-
-        Map<String, ActivityMemberEntryDto> requestedByUserId = new LinkedHashMap<>();
-        for (ActivityMemberEntryDto entry : safeMembers(requestedMembers)) {
-            String userId = normalizeId(entry == null ? null : entry.userId());
-            if (StringUtils.hasText(userId)) {
-                requestedByUserId.put(userId, entry);
-            }
-        }
 
         for (Map.Entry<String, ActivityMember> existingEntry : existingByUserId.entrySet()) {
             String targetUserId = existingEntry.getKey();
@@ -3373,7 +3416,7 @@ public class ActivitiesMembersService implements com.raxim.myscoutee.domain.even
     private boolean isAcceptedMemberInvitationOnlyReplacement(
             String eventId,
             String actorUserId,
-            List<ActivityMemberEntryDto> requestedMembers,
+            Map<String, ActivityMemberEntryDto> requestedByUserId,
             Map<String, ActivityMember> existingByUserId) {
         String normalizedActorUserId = normalizeId(actorUserId);
         ActivityMember actor = existingByUserId == null
@@ -3381,14 +3424,6 @@ public class ActivitiesMembersService implements com.raxim.myscoutee.domain.even
                 : existingByUserId.get(normalizedActorUserId);
         if (actor == null || !STATUS_ACCEPTED.equals(normalizeStatus(actor.getStatus()))) {
             return false;
-        }
-
-        Map<String, ActivityMemberEntryDto> requestedByUserId = new LinkedHashMap<>();
-        for (ActivityMemberEntryDto entry : safeMembers(requestedMembers)) {
-            String userId = normalizeId(entry == null ? null : entry.userId());
-            if (StringUtils.hasText(userId)) {
-                requestedByUserId.put(userId, entry);
-            }
         }
 
         for (Map.Entry<String, ActivityMember> existingEntry :
@@ -3448,7 +3483,7 @@ public class ActivitiesMembersService implements com.raxim.myscoutee.domain.even
             String ownerId,
             String actorUserId,
             String eventId,
-            List<ActivityMemberEntryDto> requestedMembers,
+            Map<String, ActivityMemberEntryDto> requestedByUserId,
             Map<String, ActivityMember> existingByUserId) {
         String normalizedActorUserId = normalizeId(actorUserId);
         boolean actorCanManage = canManageOwnerMembers(
@@ -3461,13 +3496,6 @@ public class ActivitiesMembersService implements com.raxim.myscoutee.domain.even
                     .filter(Objects::nonNull)
                     .anyMatch(member -> normalizedActorUserId.equals(normalizeId(member.getUserId()))
                             && STATUS_ACCEPTED.equals(normalizeStatus(member.getStatus())));
-        Map<String, ActivityMemberEntryDto> requestedByUserId = new LinkedHashMap<>();
-        for (ActivityMemberEntryDto entry : safeMembers(requestedMembers)) {
-            String userId = normalizeId(entry == null ? null : entry.userId());
-            if (StringUtils.hasText(userId)) {
-                requestedByUserId.put(userId, entry);
-            }
-        }
         for (Map.Entry<String, ActivityMember> existingEntry :
                 (existingByUserId == null ? Map.<String, ActivityMember>of() : existingByUserId).entrySet()) {
             String targetUserId = existingEntry.getKey();

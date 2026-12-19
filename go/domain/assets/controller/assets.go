@@ -136,12 +136,18 @@ func availability(stats bool) func(http.ResponseWriter, *http.Request, account.A
 		params := r.URL.Query()
 		q := dto.AssetAvailabilityQuery{DateISO: params.Get("dateIso"), RangeStart: params.Get("rangeStart"), RangeEnd: params.Get("rangeEnd"), Filter: params.Get("filter"), Order: params.Get("order"), Page: page, PageSize: size, Cursor: params.Get("cursor")}
 		asset := strings.TrimSpace(r.PathValue("assetId"))
+		owner := p.UserID
+		if p.Identity != nil && p.Identity.UserID == p.UserID && p.Identity.AccountUserID != "" {
+			owner = p.Identity.AccountUserID
+		} else if linked := service.AssetAccount(p.User); linked != "" {
+			owner = linked
+		}
 		var result any
 		var err error
 		if stats {
-			result, err = service.LoadOccupancyStats(r.Context(), a.DB, p.UserID, asset, q)
+			result, err = service.LoadOccupancyStats(r.Context(), a.DB, owner, asset, q)
 		} else {
-			result, err = service.LoadOccupancy(r.Context(), a.DB, p.UserID, asset, q)
+			result, err = service.LoadOccupancy(r.Context(), a.DB, owner, asset, q)
 		}
 		if err != nil {
 			w.WriteHeader(503)

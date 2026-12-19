@@ -18,6 +18,8 @@ public interface ActivityEventsRepository extends MongoRepository<ActivityEvent,
 
     List<ActivityEvent> findByOwnerUserIdOrderByStartAtIsoAsc(String ownerUserId);
 
+    boolean existsBySourceId(String sourceId);
+
     List<ActivityEvent> findBySourceId(String sourceId);
 
     List<ActivityEvent> findBySourceIdIn(Collection<String> sourceIds);

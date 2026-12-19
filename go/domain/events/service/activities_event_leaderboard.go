@@ -503,28 +503,47 @@ func (s playerStates) state(id, group string) string {
 	return cmp.Or(s[id].state, "A")
 }
 
-func (r groupRosters) leaderboardMembers(ctx context.Context, db *mongo.Database, user bson.M, owner, sub string, groups []tournamentGroup) (map[string][]bson.M, map[string]bson.M, error) {
+func (r groupRosters) leaderboardMembers(ctx context.Context, db *mongo.Database, user bson.M, owner, sub string, groups []tournamentGroup, view boardView) (map[string][]bson.M, map[string]bson.M, error) {
 	selected := map[string][]bson.M{}
+	var eligible map[string]bool
 	ids := []string{}
 	for _, g := range groups {
 		room := roomOwner(owner, sub, g.ID)
 		members := r.rooms[room]
 		if len(members) > 0 {
-			allowed, err := memberAccess(ctx, db, user, room, owner, sub, false)
-			if err != nil {
-				return nil, nil, err
-			}
-			if !allowed {
-				continue
+			if view == viewerBoard {
+				allowed, err := memberAccess(ctx, db, user, room, owner, sub, false)
+				if err != nil {
+					return nil, nil, err
+				}
+				if !allowed {
+					continue
+				}
 			}
 		} else {
 			members = r.groups[groupOwner(owner, sub, g.ID)]
 			// Even a removed member establishes the canonical history for this owner.
 			if len(members) == 0 {
 				members = r.groups[g.ID]
+				if view != viewerBoard && len(members) > 0 {
+					if eligible == nil {
+						ids, err := stageEventMembers(ctx, db, owner)
+						if err != nil {
+							return nil, nil, err
+						}
+						eligible = map[string]bool{}
+						for _, id := range ids {
+							eligible[id] = true
+						}
+					}
+					members = slices.DeleteFunc(members, func(row bson.M) bool { return !eligible[memberText(row, "userId")] })
+				}
 			}
 		}
 		selected[g.ID] = members
+		if view == audienceOnly {
+			continue
+		}
 		for _, m := range members {
 			ids = append(ids, memberText(m, "userId"))
 		}
@@ -743,7 +762,33 @@ func positionStandings(g *rankingGroup) {
 	}
 }
 
+type boardView uint8
+
+const (
+	viewerBoard boardView = iota
+	tournamentBoard
+	audienceOnly
+)
+
+func stageEventMembers(ctx context.Context, db *mongo.Database, owner string) ([]string, error) {
+	rows, err := loadOwnerRosters(ctx, db, "event", []string{owner})
+	if err != nil {
+		return nil, err
+	}
+	var ids []string
+	for _, m := range rows[owner] {
+		if memberStatus(m) == "accepted" {
+			ids = append(ids, memberText(m, "userId"))
+		}
+	}
+	return util.DistinctIDs(ids), nil
+}
+
 func Leaderboard(ctx context.Context, db *mongo.Database, user bson.M, owner, sub string) (dto.EventLeaderboardState, error) {
+	return readLeaderboard(ctx, db, user, owner, sub, viewerBoard)
+}
+
+func readLeaderboard(ctx context.Context, db *mongo.Database, user bson.M, owner, sub string, view boardView) (dto.EventLeaderboardState, error) {
 	result := dto.EventLeaderboardState{EventID: owner, SubEventID: sub, LeaderboardType: "Score", Groups: []rankingGroup{}}
 	if owner == "" || sub == "" {
 		return result, nil
@@ -762,7 +807,10 @@ func Leaderboard(ctx context.Context, db *mongo.Database, user bson.M, owner, su
 	if err != nil || len(resolved.groups) == 0 {
 		return result, err
 	}
-	entries, err := store.Find[bson.M](ctx, db.Collection("eventLeaderboardEntries"), bson.M{"eventId": owner, "subEventId": sub})
+	var entries []bson.M
+	if view != audienceOnly {
+		entries, err = store.Find[bson.M](ctx, db.Collection("eventLeaderboardEntries"), bson.M{"eventId": owner, "subEventId": sub})
+	}
 	if err != nil {
 		return result, err
 	}
@@ -775,19 +823,38 @@ func Leaderboard(ctx context.Context, db *mongo.Database, user bson.M, owner, su
 	if err != nil {
 		return result, err
 	}
-	members, profiles, err := rosters.leaderboardMembers(ctx, db, user, owner, sub, resolved.groups)
+	members, profiles, err := rosters.leaderboardMembers(ctx, db, user, owner, sub, resolved.groups, view)
 	if err != nil {
 		return result, err
+	}
+	if view == tournamentBoard && !slices.ContainsFunc(resolved.groups, func(group tournamentGroup) bool { return len(members[group.ID]) != 0 }) {
+		return result, nil
 	}
 	for _, group := range resolved.groups {
 		id := group.ID
 		g := rankingGroup{GroupID: id, Title: group.Name, AdvancePerGroup: int32(accounts.Count(stage["tournamentAdvancePerGroup"]))}
 		accepted, states := rankingPlayers(members[id], profiles)
-		g.Members = fillSeats(accepted, id, group.CapacityMax, byID[id])
+		g.Members = accepted
+		if view == viewerBoard {
+			g.Members = fillSeats(accepted, id, group.CapacityMax, byID[id])
+		}
+		if view == audienceOnly {
+			if len(members[id]) > 0 {
+				result.Groups = append(result.Groups, g)
+			}
+			continue
+		}
 		g.MemberCount = int32(len(g.Members))
 		loadScores(&g, byID[id])
 		gen.Generate(&g, fillSeats(accepted, id, group.CapacityMax, nil), result.LeaderboardType)
 		g.AdvancingMemberIDs = slices.DeleteFunc(g.AdvancingMemberIDs, func(uid string) bool { return states.state(uid, id) != "A" })
+		if view == tournamentBoard {
+			eligible := make(map[string]bool, len(accepted))
+			for _, m := range accepted {
+				eligible[m.MemberID] = true
+			}
+			g.AdvancingMemberIDs = slices.DeleteFunc(g.AdvancingMemberIDs, func(uid string) bool { return !eligible[uid] })
+		}
 		appendFormerPlayers(&g, states)
 		positionStandings(&g)
 		result.Groups = append(result.Groups, g)

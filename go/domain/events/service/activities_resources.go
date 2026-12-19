@@ -712,20 +712,25 @@ func resourceParticipants(ctx context.Context, db *mongo.Database, owner, sub st
 	return users, nil
 }
 
-func removedAssignments(record, before bson.M) [][2]string {
-	removed := [][2]string{}
+func resourceManager(record bson.M, kind, id string) string {
+	group := resourceMap(resourceMap(record, "assetSettingsByType"), kind)
+	return cmp.Or(field(resourceMap(group, id), "addedByUserId"), field(record, "assetOwnerUserId"))
+}
 
+// Automatic cleanup can transfer an assignment. A replacement must preserve its manager.
+func assignmentRemovals(record, before, previous bson.M) ([][2]string, bool) {
+	var removed [][2]string
 	for _, kind := range resourceTypes {
 		kept := accounts.ProfileStrings(resourceMap(record, "assetAssignmentIds")[kind])
 		for _, id := range util.DistinctIDs(accounts.ProfileStrings(before[kind])) {
 			if !slices.Contains(kept, id) {
 				removed = append(removed, [2]string{id, kind})
-
+			} else if previous != nil && resourceManager(previous, kind, id) != resourceManager(record, kind, id) {
+				return nil, false
 			}
 		}
 	}
-
-	return removed
+	return removed, true
 }
 
 func resourceEvent(ctx context.Context, db *mongo.Database, eventID string) (bson.M, error) {
@@ -738,7 +743,11 @@ func resourceEvent(ctx context.Context, db *mongo.Database, eventID string) (bso
 }
 
 func notifyAssignmentRemovals(ctx context.Context, db *mongo.Database, outbox notify.NotificationDelivery, record, before bson.M, actor, now string) error {
-	removed := removedAssignments(record, before)
+	removed, _ := assignmentRemovals(record, before, nil)
+	return notifyRemovedAssets(ctx, db, outbox, record, removed, actor, now)
+}
+
+func notifyRemovedAssets(ctx context.Context, db *mongo.Database, outbox notify.NotificationDelivery, record bson.M, removed [][2]string, actor, now string) error {
 	ids := make([]string, 0, len(removed))
 	for _, item := range removed {
 		ids = append(ids, item[0])

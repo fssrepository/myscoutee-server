@@ -12,8 +12,6 @@ public interface AffinityRecomputeTasksRepository extends MongoRepository<Affini
 
     long countByStatus(String status);
     long countByBaseGroupIdAndStatus(String baseGroupId, String status);
-    List<AffinityRecomputeTask> findByBaseGroupIdAndStatusAndAvailableAtIsoLessThanEqualOrderByAvailableAtIsoAsc(
-            String baseGroupId, String status, String availableAtIso, org.springframework.data.domain.Pageable page);
 
     List<AffinityRecomputeTask> findByStatusAndAvailableAtIsoLessThanEqualOrderByAvailableAtIsoAsc(
             String status,

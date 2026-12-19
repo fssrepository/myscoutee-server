@@ -959,15 +959,15 @@ class EventSchedulerTest {
                         List.of())));
 
         when(activityEventsRepository.findAll()).thenReturn(List.of(event));
-        when(activitiesEventLeaderboardService.queryState("event-1", "sub-1")).thenReturn(state);
+        when(activitiesEventLeaderboardService.queryTournamentState("event-1", "sub-1")).thenReturn(state);
 
         List<EventLeaderboardStateDto> states = scheduler.generateScorePlans();
 
         assertThat(states).containsExactly(state);
         InOrder leaderboardOrder = inOrder(activitiesEventLeaderboardService);
-        leaderboardOrder.verify(activitiesEventLeaderboardService).queryState("event-1", "sub-1");
+        leaderboardOrder.verify(activitiesEventLeaderboardService).queryTournamentState("event-1", "sub-1");
         leaderboardOrder.verify(activitiesEventLeaderboardService).materializeGeneratedGroups("event-1", "sub-1");
-        leaderboardOrder.verify(activitiesEventLeaderboardService).queryState("event-1", "sub-1");
+        leaderboardOrder.verify(activitiesEventLeaderboardService).queryTournamentState("event-1", "sub-1");
     }
 
     @Test
@@ -1122,7 +1122,7 @@ class EventSchedulerTest {
                 .thenReturn(List.of(
                         group("group-a", "Group A"),
                         group("group-b", "Group B")));
-        when(activitiesEventLeaderboardService.queryState("event-3", "sub-1")).thenReturn(currentState);
+        when(activitiesEventLeaderboardService.queryTournamentState("event-3", "sub-1")).thenReturn(currentState);
         when(activitiesEventLeaderboardService.materializeGeneratedGroups("event-3", "sub-2"))
                 .thenReturn(List.of(group("next-group", "Final")));
         when(activitiesMembersService.buildBatchOwnerSnapshots(
@@ -1227,7 +1227,7 @@ class EventSchedulerTest {
                 "event-disconnected-winners",
                 "qualifier"))
                 .thenReturn(List.of(group("qualifier-a", "A"), group("qualifier-b", "B")));
-        when(activitiesEventLeaderboardService.queryState(
+        when(activitiesEventLeaderboardService.queryTournamentState(
                 "event-disconnected-winners",
                 "qualifier"))
                 .thenReturn(qualifierState);
@@ -1311,7 +1311,7 @@ class EventSchedulerTest {
         when(userAffinityEdgesRepository.findRelevantByUserIds(anyList())).thenReturn(List.of());
         when(activitiesEventLeaderboardService.materializeGeneratedGroups("event-no-winners", "qualifier"))
                 .thenReturn(List.of(group("qualifier-a", "A")));
-        when(activitiesEventLeaderboardService.queryState("event-no-winners", "qualifier"))
+        when(activitiesEventLeaderboardService.queryTournamentState("event-no-winners", "qualifier"))
                 .thenReturn(qualifierState);
         when(activitiesEventLeaderboardService.materializeGeneratedGroups("event-no-winners", "final"))
                 .thenReturn(List.of(group("final-group", "Final")));
@@ -1384,7 +1384,7 @@ class EventSchedulerTest {
         when(activitiesEventLeaderboardService.materializeGeneratedGroups(
                 "event-capacity-overflow", "qualifier"))
                 .thenReturn(List.of(group("qualifier-a", "A"), group("qualifier-b", "B")));
-        when(activitiesEventLeaderboardService.queryState("event-capacity-overflow", "qualifier"))
+        when(activitiesEventLeaderboardService.queryTournamentState("event-capacity-overflow", "qualifier"))
                 .thenReturn(qualifierState);
         when(activitiesEventLeaderboardService.materializeGeneratedGroups(
                 "event-capacity-overflow", "final"))
@@ -1444,7 +1444,7 @@ class EventSchedulerTest {
         when(activitiesEventLeaderboardService.materializeGeneratedGroups(
                 "event-1:slot:morning", "qualifier"))
                 .thenReturn(List.of(group("qualifier-a", "Qualifier")));
-        when(activitiesEventLeaderboardService.queryState(
+        when(activitiesEventLeaderboardService.queryTournamentState(
                 "event-1:slot:morning", "qualifier")).thenReturn(qualifierState);
         when(activitiesEventLeaderboardService.materializeGeneratedGroups(
                 "event-1:slot:morning", "final"))
@@ -1496,7 +1496,7 @@ class EventSchedulerTest {
                         1));
         when(usersRepository.findByUserIdIn(anyCollection())).thenReturn(List.of(user("u1")));
         when(userAffinityEdgesRepository.findRelevantByUserIds(anyList())).thenReturn(List.of());
-        when(activitiesEventLeaderboardService.queryState("event-locked-final", "qualifier"))
+        when(activitiesEventLeaderboardService.queryTournamentState("event-locked-final", "qualifier"))
                 .thenReturn(qualifierState);
 
         scheduler.generateScorePlans();
@@ -1544,7 +1544,7 @@ class EventSchedulerTest {
         when(activitiesEventLeaderboardService.materializeGeneratedGroups(
                 "event-pending-loser", "qualifier"))
                 .thenReturn(List.of(group("qualifier-a", "A"), group("qualifier-b", "B")));
-        when(activitiesEventLeaderboardService.queryState("event-pending-loser", "qualifier"))
+        when(activitiesEventLeaderboardService.queryTournamentState("event-pending-loser", "qualifier"))
                 .thenReturn(qualifierState);
         when(activitiesEventLeaderboardService.materializeGeneratedGroups(
                 "event-pending-loser", "final"))
@@ -1665,7 +1665,7 @@ class EventSchedulerTest {
                 "event-scheduled-advancement",
                 "qualifier"))
                 .thenReturn(List.of(group("qualifier-a", "A"), group("qualifier-b", "B")));
-        when(activitiesEventLeaderboardService.queryState(
+        when(activitiesEventLeaderboardService.queryTournamentState(
                 "event-scheduled-advancement",
                 "qualifier"))
                 .thenReturn(qualifierState);
@@ -1765,7 +1765,7 @@ class EventSchedulerTest {
                                 List.of(),
                                 Set.of("creator-1"),
                                 3)));
-        when(activitiesEventLeaderboardService.queryState("event-advancement", "qualifier"))
+        when(activitiesEventLeaderboardService.queryTournamentState("event-advancement", "qualifier"))
                 .thenReturn(qualifierState);
         when(activitiesEventLeaderboardService.materializeGeneratedGroups(
                 org.mockito.ArgumentMatchers.eq("event-advancement"),
@@ -1838,7 +1838,7 @@ class EventSchedulerTest {
             assertThat(plan.seedId()).isEqualTo("random-room:event-non-tournament:second:second-group");
             assertThat(plan.memberUserIds()).containsExactly("u1", "u2");
         });
-        verify(activitiesEventLeaderboardService, never()).queryState("event-non-tournament", "first");
+        verify(activitiesEventLeaderboardService, never()).queryTournamentState("event-non-tournament", "first");
     }
 
     @Test

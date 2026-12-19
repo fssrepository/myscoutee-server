@@ -9,6 +9,7 @@ import com.raxim.myscoutee.domain.accounts.api.ActivityCounters;
 import com.raxim.myscoutee.domain.affinity.api.AffinityStatusChanges;
 import com.raxim.myscoutee.domain.chat.api.AttachmentLifecycle;
 import com.raxim.myscoutee.domain.email.api.ScheduledMessages;
+import com.raxim.myscoutee.domain.notifications.api.NotificationDelivery;
 import com.raxim.myscoutee.domain.events.document.ActivityEvent;
 import com.raxim.myscoutee.domain.events.dto.EventLifecycleWorkDto;
 import com.raxim.myscoutee.domain.platform.api.JobGroupContext;
@@ -20,10 +21,13 @@ public class EventLifecycleWork {
     private final ScheduledMongoSessionRunner databases;
     private final AttachmentLifecycle attachments;
     private final ScheduledMessages messages;
+    private final NotificationDelivery notifications;
     private final AffinityStatusChanges affinity;
     private final org.springframework.beans.factory.ObjectProvider<ActivityCounters> counters;
     public EventLifecycleWork(MongoTemplate mongo, ScheduledMongoSessionRunner databases, AttachmentLifecycle attachments,
-            ScheduledMessages messages, AffinityStatusChanges affinity, org.springframework.beans.factory.ObjectProvider<ActivityCounters> counters) {
+            ScheduledMessages messages, AffinityStatusChanges affinity, org.springframework.beans.factory.ObjectProvider<ActivityCounters> counters,
+            NotificationDelivery notifications) {
+        this.notifications = notifications;
         this.mongo = mongo; this.databases = databases; this.attachments = attachments;
         this.messages = messages; this.affinity = affinity; this.counters = counters;
     }
@@ -33,7 +37,7 @@ public class EventLifecycleWork {
         if (pending.size() >= 32) throw new org.springframework.web.server.ResponseStatusException(
                 org.springframework.http.HttpStatus.SERVICE_UNAVAILABLE, "Event lifecycle delivery is pending.");
         pending.add(new EventLifecycleWorkDto(UUID.randomUUID().toString(), next.getVersion() == null ? 0 : next.getVersion() + 1,
-                actor, available, attachmentReason, notificationReason, next.getTitle(), List.copyOf(audience)));
+                actor, available, attachmentReason, notificationReason, next.getTitle(), List.copyOf(audience), false, null));
         next.setLifecycleWork(pending);
     }
     @jakarta.annotation.PostConstruct
@@ -49,10 +53,14 @@ public class EventLifecycleWork {
         for (var work : event.getLifecycleWork()) {
             JobGroupContext.run(event.getWorkspaceGroupId(), () -> {
                 attachments.project(new AttachmentLifecycle.Projection("event", event.getSourceId(), work.revision(), work.available(), work.attachmentReason()));
-                if (work.notificationReason() != null && !work.audience().isEmpty())
-                    messages.scheduleEventLifecycleChangedOnce(work.id(), event.getSourceId(), work.title(), work.audience(), List.of(work.notificationReason()), work.actor());
-                affinity.enqueueEventChanged(event.getSourceId(), work.actor());
-                counters.getObject().refreshEventCountersForSourceIds(List.of(event.getSourceId()));
+                if (Boolean.TRUE.equals(work.profileStatus())) {
+                    if (work.notification() != null) notifications.enqueueOnce("event-lifecycle:" + work.id(), work.notification());
+                } else {
+                    if (work.notificationReason() != null && !work.audience().isEmpty())
+                        messages.scheduleEventLifecycleChangedOnce(work.id(), event.getSourceId(), work.title(), work.audience(), List.of(work.notificationReason()), work.actor());
+                    affinity.enqueueEventChanged(event.getSourceId(), work.actor());
+                    counters.getObject().refreshEventCountersForSourceIds(List.of(event.getSourceId()));
+                }
                 mongo.updateFirst(Query.query(Criteria.where("_id").is(event.getId()).and("lifecycleWork.id").is(work.id())),
                         new Update().pull("lifecycleWork", new org.bson.Document("id", work.id())).inc("version", 1L), ActivityEvent.class);
             });

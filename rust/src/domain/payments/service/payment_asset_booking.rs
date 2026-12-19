@@ -8,6 +8,7 @@ use super::{
     payment_refund::cancel_booking,
 };
 use crate::domain::payments::api::service_slot_pricing::money;
+use axum::http::StatusCode;
 use mongodb::{
     Database,
     bson::{Bson, Document, doc, oid::ObjectId},
@@ -66,10 +67,10 @@ impl AssetPayments {
         }
         let old_user = text(previous.unwrap_or(&empty), "userId");
         let user = text(next.unwrap_or(&empty), "userId");
-        if !prev.is_empty()
-            && session != prev
-            && let Some(payment) = event_payment(db, prev, old_user, id).await?
-        {
+        if !prev.is_empty() && session != prev {
+            let payment = event_payment(db, prev, old_user, id)
+                .await?
+                .ok_or(StatusCode::FORBIDDEN)?;
             self.0.push(AssetPaymentChange {
                 payment,
                 booking: old.clone(),
@@ -87,22 +88,23 @@ impl AssetPayments {
         {
             return Ok(());
         }
-        if let Some(payment) = event_payment(db, session, user, id).await? {
-            let action = if session == prev {
-                BookingAction::Revise(old.clone())
-            } else {
-                BookingAction::Join
-            };
-            self.0.push(AssetPaymentChange {
-                payment,
-                booking: booking.clone(),
-                policy: policy.cloned(),
-                action,
-            });
-        }
+        let payment = event_payment(db, session, user, id)
+            .await?
+            .ok_or(StatusCode::FORBIDDEN)?;
+        let action = if session == prev {
+            BookingAction::Revise(old.clone())
+        } else {
+            BookingAction::Join
+        };
+        self.0.push(AssetPaymentChange {
+            payment,
+            booking: booking.clone(),
+            policy: policy.cloned(),
+            action,
+        });
         Ok(())
     }
-    pub async fn apply(self, db: &Database, title: &str) -> Result<()> {
+    pub async fn apply(self, db: &Database, title: &str, demo: bool) -> Result<()> {
         for change in self.0 {
             let AssetPaymentChange {
                 mut payment,
@@ -122,6 +124,7 @@ impl AssetPayments {
                     payment,
                     text(&b, "startAtIso"),
                     policy.as_ref(),
+                    demo,
                 )
                 .await?;
                 continue;

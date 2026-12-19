@@ -139,7 +139,12 @@ async fn main() -> Result<(), Error> {
             stream,
             registry.db.clone(),
         );
-        domain::events::service::event_lifecycle_work::watch(stream, registry.db.clone());
+        domain::events::service::event_lifecycle_work::watch(
+            stream,
+            registry.db.clone(),
+            login.clone(),
+            registry.demo,
+        );
         domain::accounts::service::contact_chat_access_workflow::watch(
             stream,
             login.clone(),
@@ -280,7 +285,7 @@ async fn main() -> Result<(), Error> {
     accounts::service::deleted_account_purge::start(
         &registries,
         store.clone(),
-        domain::accounts::service::deleted_account_purge::AccountPurge,
+        domain::accounts::service::deleted_account_purge::AccountPurge::default(),
         true,
     );
     let connected = chat_state.clone();
@@ -361,7 +366,7 @@ async fn main() -> Result<(), Error> {
     accounts::service::deleted_account_warning::start(
         &registries,
         labels.clone(),
-        domain::accounts::service::deleted_account_purge::AccountPurge,
+        domain::accounts::service::deleted_account_purge::AccountPurge::default(),
     );
     let routes = localized
         .merge(
@@ -391,6 +396,7 @@ async fn main() -> Result<(), Error> {
             login.clone(),
             Some(domain::payments::service::payment_provider::available_providers),
             Some(domain::payments::service::exchange_rate_source::valid_exchange_source),
+            labels.clone(),
         ))
         .merge(platform::controller::operator_tls::routes(
             login.clone(),

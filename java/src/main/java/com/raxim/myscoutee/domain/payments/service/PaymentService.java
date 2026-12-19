@@ -438,7 +438,7 @@ public class PaymentService implements com.raxim.myscoutee.domain.payments.api.A
             String bookingStartAtIso,
             String bookingEndAtIso,
             PricingCancellationPolicyDto cancellationPolicy) {
-        recordBooking(
+        Payment payment = prepareBooking(
                 paymentSessionId,
                 userId,
                 sourceId,
@@ -446,6 +446,7 @@ public class PaymentService implements com.raxim.myscoutee.domain.payments.api.A
                 bookingStartAtIso,
                 bookingEndAtIso,
                 cancellationPolicy);
+        if (payment != null) saveAndProjectSpending(payment);
     }
 
     public void recordAssetBooking(
@@ -478,7 +479,7 @@ public class PaymentService implements com.raxim.myscoutee.domain.payments.api.A
             PricingCancellationPolicyDto cancellationPolicy,
             String eventId,
             String subEventId) {
-        Payment payment = recordBooking(
+        Payment payment = prepareBooking(
                 paymentSessionId,
                 userId,
                 sourceId,
@@ -596,7 +597,7 @@ public class PaymentService implements com.raxim.myscoutee.domain.payments.api.A
             current.setRefundNote(hasText(refundNote) ? refundNote : "Refund approved by the payment recipient.");
             // @Version fences competing intents before either can send money.
             current = paymentsRepository.save(current);
-            current = finishCapturedRefund(current, reviewedAtIso);
+            return finishCapturedRefund(current, reviewedAtIso);
         }
         current = paymentsRepository.findById(current.getId()).orElse(current);
         approvedAmount = Math.max(approvedAmount, safeAmount(current.getRefundedAmount()));
@@ -771,8 +772,8 @@ public class PaymentService implements com.raxim.myscoutee.domain.payments.api.A
                 successor,
                 normalizedSuccessorUserId,
                 normalizedAssetId,
-                null,
-                null,
+                normalizedEventId,
+                normalizedSubEventId,
                 "successor");
         if (!Set.of("authorized", "captured", "approved").contains(safeText(successor.getStatus()))
                 || BOOKING_STATUS_CANCELLED.equals(safeText(successor.getBookingStatus()))
@@ -812,21 +813,29 @@ public class PaymentService implements com.raxim.myscoutee.domain.payments.api.A
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "The successor payment was not found."));
         String nowIso = nowIso();
 
-        successor.setPredecessorPaymentId(normalizeId(predecessor.getId()));
-        successor.setContextEventId(normalizeId(eventId));
-        successor.setContextSubEventId(normalizeId(subEventId));
-        successor.setBookingStatus(BOOKING_STATUS_JOINED);
-        successor.setJoinedAtIso(hasText(successor.getJoinedAtIso()) ? successor.getJoinedAtIso() : nowIso);
-        if (!hasText(successor.getRefundStatus())) {
-            successor.setRefundStatus(REFUND_STATUS_NONE);
+        if (!Objects.equals(normalizeId(successorUserId), normalizeId(successor.getUserId()))
+                || hasText(successor.getPredecessorPaymentId()) && !predecessor.getId().equals(successor.getPredecessorPaymentId())
+                || hasText(predecessor.getSuccessorPaymentId()) && !successor.getId().equals(predecessor.getSuccessorPaymentId())) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT);
         }
-        successor = saveAndProjectSpending(successor);
-
-        predecessor.setSuccessorPaymentId(normalizeId(successor.getId()));
-        predecessor.setRefundRequestStatus("approved");
-        predecessor.setRefundReviewedAtIso(nowIso);
-        predecessor.setRefundReviewedByUserId(normalizeId(successorUserId));
-        predecessor = saveAndProjectSpending(predecessor);
+        if (!hasText(successor.getPredecessorPaymentId())) {
+            successor.setPredecessorPaymentId(normalizeId(predecessor.getId()));
+            successor.setContextEventId(normalizeId(eventId));
+            successor.setContextSubEventId(normalizeId(subEventId));
+            successor.setBookingStatus(BOOKING_STATUS_JOINED);
+            successor.setJoinedAtIso(hasText(successor.getJoinedAtIso()) ? successor.getJoinedAtIso() : nowIso);
+            if (!hasText(successor.getRefundStatus())) {
+                successor.setRefundStatus(REFUND_STATUS_NONE);
+            }
+            successor = saveAndProjectSpending(successor);
+        }
+        if (!hasText(predecessor.getSuccessorPaymentId())) {
+            predecessor.setSuccessorPaymentId(normalizeId(successor.getId()));
+            predecessor.setRefundRequestStatus("approved");
+            predecessor.setRefundReviewedAtIso(nowIso);
+            predecessor.setRefundReviewedByUserId(normalizeId(successorUserId));
+            predecessor = saveAndProjectSpending(predecessor);
+        }
         if (REFUND_STATUS_FULL.equals(safeText(predecessor.getRefundStatus()))) {
             saveRefundHistoryRecord(predecessor);
             return;
@@ -997,7 +1006,23 @@ public class PaymentService implements com.raxim.myscoutee.domain.payments.api.A
         cancelBooking(payment, fallbackBookingStartAtIso, fallbackCancellationPolicy);
     }
 
-    private Payment recordBooking(
+    private boolean matchesPayerAndSource(Payment payment, String userId, String sourceId) {
+        return payment != null && hasText(userId) && hasText(sourceId)
+                && userId.trim().equals(normalizeId(payment.getUserId()))
+                && sourceId.trim().equals(normalizeId(payment.getSourceId()));
+    }
+
+    @Override public boolean matchesEventBooking(String session, String userId, String sourceId, String slot) {
+        Payment payment = findByAnySessionId(session).orElse(null);
+        return matchesPayerAndSource(payment, userId, sourceId)
+                && Objects.equals(normalizeId(payment.getSlotSourceId()), normalizeId(slot));
+    }
+
+    @Override public boolean matchesAssetBooking(String session, String userId, String sourceId) {
+        return matchesPayerAndSource(findByAnySessionId(session).orElse(null), userId, sourceId);
+    }
+
+    private Payment prepareBooking(
             String paymentSessionId,
             String userId,
             String sourceId,
@@ -1010,16 +1035,9 @@ public class PaymentService implements com.raxim.myscoutee.domain.payments.api.A
             return null;
         }
 
-        String normalizedUserId = normalizeId(userId);
-        String normalizedSourceId = normalizeId(sourceId);
-        if (!hasText(normalizedSourceId)) {
-            return null;
+        if (!matchesPayerAndSource(payment, userId, sourceId)) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN);
         }
-
-        if (hasText(normalizedUserId)) {
-            payment.setUserId(normalizedUserId);
-        }
-        payment.setSourceId(normalizedSourceId);
         payment.setSlotSourceId(normalizeId(slotSourceId));
         payment.setBookingStartAtIso(hasText(bookingStartAtIso) ? bookingStartAtIso.trim() : payment.getBookingStartAtIso());
         payment.setBookingEndAtIso(hasText(bookingEndAtIso) ? bookingEndAtIso.trim() : payment.getBookingEndAtIso());
@@ -1031,7 +1049,7 @@ public class PaymentService implements com.raxim.myscoutee.domain.payments.api.A
         if (!hasText(payment.getRefundStatus())) {
             payment.setRefundStatus(REFUND_STATUS_NONE);
         }
-        return saveAndProjectSpending(payment);
+        return payment;
     }
 
     public void cancelEventBooking(
@@ -1131,14 +1149,23 @@ public class PaymentService implements com.raxim.myscoutee.domain.payments.api.A
         }
 
         String cancellationTimeIso = nowIso();
-        if (statusValue(AuthorizationStatus.AUTHORIZED).equals(safeText(payment.getStatus()))) {
+        String status = safeText(payment.getStatus());
+        boolean online = !Set.of("cash", "bank-transfer", "dummy")
+                .contains(safeText(payment.getProvider()).toLowerCase(java.util.Locale.ROOT));
+        if ("authorized".equals(status) && online && hasText(payment.getGatewayAuthorizationId())) {
+            releaseGatewayAuthorization(payment, "cancel-booking:" + normalizeId(payment.getId()));
+            payment = paymentsRepository.findById(payment.getId()).orElseThrow();
+            status = safeText(payment.getStatus());
+            if (!"released".equals(status)) throw new ResponseStatusException(HttpStatus.BAD_GATEWAY);
+        }
+        if ("authorized".equals(status) || "released".equals(status)) {
             payment.setBookingStatus(BOOKING_STATUS_CANCELLED);
             payment.setCancelledAtIso(cancellationTimeIso);
             payment.setRefundStatus(REFUND_STATUS_NONE);
             payment.setRefundedAmount(null);
             payment.setRefundedAtIso(null);
             payment.setRefundRuleId(null);
-            payment.setRefundNote("Authorization release pending.");
+            payment.setRefundNote("released".equals(status) ? null : "Authorization release pending.");
             saveAndProjectSpending(payment);
             return;
         }
@@ -1156,20 +1183,25 @@ public class PaymentService implements com.raxim.myscoutee.domain.payments.api.A
                 bookingStartAtIso,
                 cancellationTimeIso);
 
+        // A retry can cross a policy boundary. Finish the stored amount first.
+        double target = Math.max(refund.amount(), safeAmount(payment.getGatewayRefundTargetAmount()));
+        if (target > 0) {
+            if (online && Set.of("captured", "partially_refunded").contains(status)
+                    && !hasText(payment.getGatewayAuthorizationId())) {
+                throw new ResponseStatusException(HttpStatus.CONFLICT);
+            }
+            payment = approvePolicyRefund(payment, cancellationTimeIso, target,
+                    refund.currency(), refund.ruleId(), refund.note());
+        } else if (safeAmount(payment.getRefundedAmount()) == 0) {
+            payment.setRefundedAmount(0d);
+            payment.setRefundCurrency(refund.currency());
+            payment.setRefundRuleId(refund.ruleId());
+            payment.setRefundNote(refund.note());
+            payment.setRefundStatus(refund.status());
+        }
         payment.setBookingStatus(BOOKING_STATUS_CANCELLED);
         payment.setCancelledAtIso(cancellationTimeIso);
-        payment.setRefundedAmount(refund.amount());
-        payment.setRefundCurrency(refund.currency());
-        payment.setRefundRuleId(refund.ruleId());
-        payment.setRefundNote(refund.note());
-        payment.setRefundStatus(refund.status());
-        if (refund.amount() > 0) {
-            payment.setRefundedAtIso(cancellationTimeIso);
-        }
-        payment = saveAndProjectSpending(payment);
-        if (refund.amount() > 0) {
-            saveRefundHistoryRecord(payment);
-        }
+        saveAndProjectSpending(payment);
     }
 
     private Optional<Payment> findLatestOpenEventPayment(String userId, String sourceId) {

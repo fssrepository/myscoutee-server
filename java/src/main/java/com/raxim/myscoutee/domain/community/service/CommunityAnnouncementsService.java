@@ -145,15 +145,17 @@ public class CommunityAnnouncementsService implements com.raxim.myscoutee.domain
         // Resolve group eligibility in bounded batches, before the result limit.
         var due = new java.util.ArrayList<CommunityAnnouncement>(100);
         String cutoff = iso(now.toString());
-        for (int page = 0; due.size() < 100; page++) {
-            var candidates = announcements.pendingClosure(cutoff, PageRequest.of(page, 100));
-            if (candidates.isEmpty()) break;
-            var eligible = groups.activeCommunityIds(candidates.stream().map(CommunityAnnouncement::communityId).distinct().toList());
-            for (var candidate : candidates) {
-                if (eligible.contains(candidate.communityId())) due.add(candidate);
-                if (due.size() == 100) break;
+        try (var pending = announcements.pendingClosure(cutoff)) {
+            var cursor = pending.iterator();
+            while (due.size() < 100 && cursor.hasNext()) {
+                var candidates = new java.util.ArrayList<CommunityAnnouncement>(100);
+                while (candidates.size() < 100 && cursor.hasNext()) candidates.add(cursor.next());
+                var eligible = groups.activeCommunityIds(candidates.stream().map(CommunityAnnouncement::communityId).distinct().toList());
+                for (var candidate : candidates) {
+                    if (eligible.contains(candidate.communityId())) due.add(candidate);
+                    if (due.size() == 100) break;
+                }
             }
-            if (candidates.size() < 100) break;
         }
         for (var a : due) {
             var closed = a.closedAtIso() == null ? close(a, now) : a;

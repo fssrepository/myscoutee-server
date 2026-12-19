@@ -12,7 +12,7 @@ public interface AssetOwnership extends AssetJobScopes, AssetMembershipFacts, As
     java.util.List<? extends Asset> findAll();
     Optional<? extends Asset> findByAssetId(String assetId);
     interface Asset extends AssetChangeView, AssetMembershipFacts.Asset, AssetScoringFacts, com.raxim.myscoutee.common.dto.AuditFields {
-        String getStatusBeforeSuppression(); String getModerationStatus();
+        Long getVersion(); String getStatusBeforeSuppression(); String getModerationStatus();
         com.raxim.myscoutee.common.dto.SharedDtos.PricingConfigDto getPricing();
         Boolean getPoliciesEnabled(); String getTrashedAtIso();
         String getImageUrl(); String getSourceLink();
@@ -43,5 +43,4 @@ public interface AssetOwnership extends AssetJobScopes, AssetMembershipFacts, As
     List<? extends Asset> findByOwnersAndIds(java.util.Collection<String> owners, java.util.Collection<String> ids);
     boolean ownedExists(String owner, String id);
     boolean updateStatusIfSnapshotCurrent(Asset asset, String status, String previousStatus);
-    boolean updateStatusVersionIfCurrent(com.raxim.myscoutee.domain.assets.dto.AssetVersionDto version, String status, String previousStatus);
 }

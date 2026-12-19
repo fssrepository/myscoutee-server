@@ -68,8 +68,17 @@ pub async fn ensure_indexes(db: &Database) -> mongodb::error::Result<()> {
             )
             .build()
     });
+    let leases = IndexModel::builder()
+        .keys(doc! {"leaseUntilIso":1,"baseGroupId":1})
+        .options(
+            IndexOptions::builder()
+                .name("affinity_recompute_running_lease".to_owned())
+                .partial_filter_expression(doc! {"status":"running"})
+                .build(),
+        )
+        .build();
     db.collection::<Document>("affinityRecomputeTasks")
-        .create_indexes(indexes)
+        .create_indexes(indexes.into_iter().chain([leases]))
         .await?;
     Ok(())
 }

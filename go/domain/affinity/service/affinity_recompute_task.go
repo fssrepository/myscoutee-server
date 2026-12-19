@@ -26,6 +26,7 @@ func EnsureRecomputeIndexes(ctx context.Context, db *mongo.Database) error {
 		{Keys: bson.D{{Key: "taskKey", Value: 1}}, Options: options.Index().SetName("affinity_recompute_task_key").SetUnique(true)},
 		{Keys: bson.D{{Key: "baseGroupId", Value: 1}, {Key: "status", Value: 1}, {Key: "availableAtIso", Value: 1}}, Options: options.Index().SetName("affinity_recompute_group_status_available")},
 		{Keys: bson.D{{Key: "status", Value: 1}, {Key: "availableAtIso", Value: 1}}, Options: options.Index().SetName("affinity_recompute_task_status_available")},
+		{Keys: bson.D{{Key: "leaseUntilIso", Value: 1}, {Key: "baseGroupId", Value: 1}}, Options: options.Index().SetName("affinity_recompute_running_lease").SetPartialFilterExpression(bson.M{"status": "running"})},
 		{Keys: bson.D{{Key: "targetType", Value: 1}, {Key: "status", Value: 1}}, Options: options.Index().SetName("affinity_recompute_task_target_status")},
 	})
 	return err

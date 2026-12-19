@@ -28,3 +28,5 @@ pub mod payment_method_expiry_task;
 pub mod payment_refund;
 pub mod payment_revenue;
 pub mod stripe_payment_processor;
+
+pub mod payment_privacy;

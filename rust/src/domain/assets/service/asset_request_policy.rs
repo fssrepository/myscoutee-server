@@ -239,6 +239,7 @@ pub(super) async fn request_payments(
     db: &Database,
     before: &Document,
     patch: &Document,
+    deferred: Option<String>,
 ) -> std::result::Result<AssetPayments, StatusCode> {
     let next_policy = if patch.contains_key("pricing") {
         policy(patch)
@@ -253,14 +254,19 @@ pub(super) async fn request_payments(
     let id = text(if before.is_empty() { patch } else { before }, "assetId");
     let mut changes = AssetPayments::default();
     let mut prior = requests_by_id(before);
-    for next in asset_requests(patch) {
-        let old = prior.remove(&request_id(next));
+    if let Some(key) = deferred {
+        prior.remove(&key);
+    }
+    for next in asset_requests(patch).filter(|r| !deleted_request(r)) {
+        let old = prior
+            .remove(&request_id(next))
+            .filter(|r| !deleted_request(r));
         changes
             .prepare(db, id, old, Some(next), old_policy, next_policy)
             .await
             .map_err(payment_status)?;
     }
-    for old in prior.into_values() {
+    for old in prior.into_values().filter(|r| !deleted_request(r)) {
         changes
             .prepare(db, id, Some(old), None, old_policy, next_policy)
             .await

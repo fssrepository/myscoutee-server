@@ -13,7 +13,7 @@ use time::OffsetDateTime;
 
 pub struct AssetPaymentReplacement {
     pub predecessor: String,
-    successor: String,
+    pub successor: String,
 }
 impl AssetPaymentReplacement {
     pub async fn validate(
@@ -49,6 +49,10 @@ impl AssetPaymentReplacement {
             return Err(StatusCode::CONFLICT.into());
         }
         for (k, expected) in [("contextEventId", event), ("contextSubEventId", stage)] {
+            let value = text(&current, k);
+            if !expected.is_empty() && !value.is_empty() && value != expected {
+                return Err(StatusCode::CONFLICT.into());
+            }
             let value = text(&old, k);
             if !expected.is_empty() && !value.is_empty() && value != expected {
                 return Err(StatusCode::CONFLICT.into());
@@ -92,24 +96,36 @@ impl AssetPaymentReplacement {
         let mut old = payment_record(db, &self.predecessor).await?;
         let mut next = payment_record(db, &self.successor).await?;
         let now = iso(OffsetDateTime::now_utc());
-        next.insert("predecessorPaymentId", &self.predecessor);
-        next.insert("contextEventId", event);
-        next.insert("contextSubEventId", stage);
-        next.insert("bookingStatus", "joined");
-        if text(&next, "joinedAtIso").is_empty() {
-            next.insert("joinedAtIso", &now);
+        let prev = text(&next, "predecessorPaymentId");
+        let following = text(&old, "successorPaymentId");
+        if text(&next, "userId") != actor
+            || !prev.is_empty() && prev != self.predecessor
+            || !following.is_empty() && following != self.successor
+        {
+            return Err(StatusCode::CONFLICT.into());
         }
-        if text(&next, "refundStatus").is_empty() {
-            next.insert("refundStatus", "none");
+        if prev.is_empty() {
+            next.insert("predecessorPaymentId", &self.predecessor);
+            next.insert("contextEventId", event);
+            next.insert("contextSubEventId", stage);
+            next.insert("bookingStatus", "joined");
+            if text(&next, "joinedAtIso").is_empty() {
+                next.insert("joinedAtIso", &now);
+            }
+            if text(&next, "refundStatus").is_empty() {
+                next.insert("refundStatus", "none");
+            }
+            let profile = payment_profile(db, &next).await?;
+            save_payment(db, &profile, &mut next, true).await?;
         }
-        let profile = payment_profile(db, &next).await?;
-        save_payment(db, &profile, &mut next, true).await?;
-        old.insert("successorPaymentId", &self.successor);
-        old.insert("refundRequestStatus", "approved");
-        old.insert("refundReviewedAtIso", &now);
-        old.insert("refundReviewedByUserId", actor);
-        let profile = payment_profile(db, &old).await?;
-        save_payment(db, &profile, &mut old, true).await?;
+        if following.is_empty() {
+            old.insert("successorPaymentId", &self.successor);
+            old.insert("refundRequestStatus", "approved");
+            old.insert("refundReviewedAtIso", &now);
+            old.insert("refundReviewedByUserId", actor);
+            let profile = payment_profile(db, &old).await?;
+            save_payment(db, &profile, &mut old, true).await?;
+        }
         if text(&old, "refundStatus") == "full" {
             save_refund_history(db, &old).await?;
         } else {

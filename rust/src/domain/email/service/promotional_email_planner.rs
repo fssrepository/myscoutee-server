@@ -34,7 +34,10 @@ use myscoutee_base::{
 };
 use std::{
     collections::{HashMap, HashSet},
-    sync::Arc,
+    sync::{
+        Arc,
+        atomic::{AtomicU64, Ordering},
+    },
 };
 use time::{Duration, OffsetDateTime};
 
@@ -127,7 +130,10 @@ pub fn watch(
     }
     let interval = delay("EMAIL_PROMOTIONS_SCHEDULER_POLL_DELAY_MS", 60000).unsigned_abs();
     let db = registry.db.clone();
+    let revision = Arc::new(AtomicU64::new(0));
+    let changed = revision.clone();
     let present = stream.watch_presence("email-campaign-presence", vec![CAMPAIGNS], move || {
+        changed.fetch_add(1, Ordering::Relaxed);
         let db = db.clone();
         async move {
             Ok(db
@@ -146,6 +152,7 @@ pub fn watch(
                     &registry,
                     login.roles(registry.demo).outbox,
                     &labels.snapshot(),
+                    &revision,
                 )
                 .await
                 .is_err()
@@ -156,10 +163,11 @@ pub fn watch(
     });
 }
 
-pub async fn run(
+async fn run(
     registry: &Arc<NotificationRuleRegistry>,
     outbox: Outbox<'_>,
     labels: &Catalog,
+    revision: &AtomicU64,
 ) -> Result<()> {
     let mut failure = None;
     for job in registry.configured_groups(RULE).await? {
@@ -185,7 +193,7 @@ pub async fn run(
  let mut rules=registry.db.collection::<Document>(CAMPAIGNS).find(doc!{"baseGroupId":job.group.as_deref(),"enabled":true,"suspended":{"$ne":true}}).sort(doc!{"priority":-1,"ruleKey":1}).await?;
  let mut error=None;
  while let Some(rule)=rules.try_next().await?{
- if due(&rule,now)&&let Err(e)=run_campaign(&job,&rule,labels,&box_for_group).await{error=Some(e);}
+ if due(&rule,now)&&let Err(e)=run_campaign(&job,&rule,labels,&box_for_group,revision).await{error=Some(e);}
  }
  error.map_or(Ok(()),Err)
  }.await;
@@ -211,6 +219,7 @@ async fn run_campaign(
     rule: &Document,
     labels: &Catalog,
     outbox: &Outbox<'_>,
+    revision: &AtomicU64,
 ) -> Result<()> {
     let db = outbox.db;
     let key = text(rule, "ruleKey");
@@ -236,7 +245,7 @@ async fn run_campaign(
         detail(labels, "campaign.started"),
     )
     .await?;
-    let (result, error) = match plan_rule(job, rule, labels, outbox, &run_id).await {
+    let (result, error) = match plan_rule(job, rule, labels, outbox, &run_id, revision).await {
         Ok(r) => (r, None),
         Err(e) => (
             TaskResult {
@@ -302,6 +311,7 @@ async fn plan_rule(
     labels: &Catalog,
     outbox: &Outbox<'_>,
     run_id: &str,
+    revision: &AtomicU64,
 ) -> Result<TaskResult> {
     let mut result = TaskResult {
         status: "completed",
@@ -377,24 +387,32 @@ async fn plan_rule(
         if users.is_empty() && done {
             break;
         }
-        let active = doc! {"baseGroupId":job.group.as_deref(),"ruleKey":key,"enabled":true,"suspended":{"$ne":true}};
-        if db
-            .collection::<Document>(CAMPAIGNS)
-            .find_one(active)
-            .projection(doc! {"_id":1})
-            .await?
-            .is_none()
-        {
-            return Ok(TaskResult {
-                status: "suspended",
-                detail: detail(labels, "campaign.suspended").into(),
-                ..Default::default()
-            });
+        let active = || async {
+            Ok::<_,mongodb::error::Error>(db.collection::<Document>(CAMPAIGNS)
+          .find_one(doc! {"baseGroupId":job.group.as_deref(),"ruleKey":key,"enabled":true,"suspended":{"$ne":true}}).projection(doc!{"_id":1}).await?.is_some())
+        };
+        let suspended = || TaskResult {
+            status: "suspended",
+            detail: detail(labels, "campaign.suspended").into(),
+            ..Default::default()
+        };
+        let mut seen = revision.load(Ordering::Relaxed);
+        let mut running = active().await?;
+        if !running {
+            return Ok(suspended());
         }
         let mut audits = Vec::new();
         let mut letters = Vec::new();
         let mut fallback = Vec::new();
         for user in users {
+            let current = revision.load(Ordering::Relaxed);
+            if current != seen {
+                seen = current;
+                running = active().await?;
+                if !running {
+                    break;
+                }
+            }
             let vars = campaign_variables(rule, &user, &base, &countries, &branding, labels);
             if let Some(template) = &notification
                 && send_notification(outbox, &user, template, &vars, key, &base).await?
@@ -422,7 +440,8 @@ async fn plan_rule(
                 fallback.push((user, vars));
             }
         }
-        if let Some(template) = &letter {
+        let notified = audits.len();
+        if running && let Some(template) = &letter {
             let ids: Vec<_> = fallback.iter().map(|(u, _)| text(u, "userId")).collect();
             let excluded = exclusions(db, rule, &ids, now).await?;
             for (user, vars) in fallback {
@@ -455,10 +474,19 @@ async fn plan_rule(
                 }
             }
         }
+        if running && revision.load(Ordering::Relaxed) != seen {
+            running = active().await?;
+        }
+        if !running {
+            audits.truncate(notified);
+        }
         if !audits.is_empty() {
             db.collection::<Document>("scheduledMessageDeliveries")
                 .insert_many(audits)
                 .await?;
+        }
+        if !running {
+            return Ok(suspended());
         }
         if !letters.is_empty() {
             db.collection::<Document>("emailOutbox")
@@ -470,4 +498,25 @@ async fn plan_rule(
         }
     }
     Ok(summary(result, labels))
+}
+
+#[test]
+fn spring_campaign_calendar() {
+    let start = parse_instant("2025-02-01T00:00:00Z").unwrap();
+    for (days, day) in [
+        ("L * *", 28),
+        ("LW * *", 28),
+        ("1W * *", 3),
+        ("* * MON#2", 10),
+        ("* * 7", 2),
+        ("10 * MON", 10),
+        ("* * 5L", 28),
+    ] {
+        let rule = doc! {"cronExpression":format!("0 0 9 {days}")};
+        assert_eq!(
+            next_run(&rule, start),
+            parse_instant(&format!("2025-02-{day:02}T09:00:00Z")),
+            "{days}"
+        );
+    }
 }

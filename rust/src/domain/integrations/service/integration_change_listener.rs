@@ -162,16 +162,22 @@ async fn publish(db: &Database, targets: &Targets, entry: DocumentChange) -> Res
     let mut query = doc! {"_id":&raw};
     let mut collection = entry.collection.as_str();
     let mut member = None;
+    let mut snapshot = entry.snapshot;
     if collection == "activityMembers" {
-        let Some(row) = db
-            .collection::<Document>(collection)
-            .find_one(query)
-            .projection(
-                doc! {"ownerType":1,"ownerId":1,"userId":1,"status":1,"role":1,"actionAtIso":1},
-            )
-            .await?
-        else {
-            return Ok(());
+        let row = if let Some(row) = snapshot.take() {
+            row
+        } else {
+            let Some(row) = db
+                .collection::<Document>(collection)
+                .find_one(query)
+                .projection(
+                    doc! {"ownerType":1,"ownerId":1,"userId":1,"status":1,"role":1,"actionAtIso":1},
+                )
+                .await?
+            else {
+                return Ok(());
+            };
+            row
         };
         let id = text(&row, "ownerId");
         if id.is_empty() {
@@ -205,12 +211,27 @@ async fn publish(db: &Database, targets: &Targets, entry: DocumentChange) -> Res
     let Some(owners) = targets.get(name) else {
         return Ok(());
     };
-    let mut rows = db
-        .collection::<Document>(collection)
-        .find(query)
-        .projection(projection)
-        .limit(if kind == "asset" { 1 } else { 0 })
-        .await?;
+    let mut rows = if let Some(saved) = snapshot {
+        let owner = text(&saved, "ownerUserId");
+        if collection == "events"
+            && owner != text(&saved, "creatorUserId")
+            && !saved
+                .get_array("admins")
+                .is_ok_and(|admins| admins.iter().any(|id| id.as_str() == Some(owner)))
+        {
+            return Ok(());
+        }
+        futures_util::future::Either::Left(futures_util::stream::iter([Ok(saved)]))
+    } else {
+        // Participant changes resolve the resource. Delta updates have no save image.
+        futures_util::future::Either::Right(
+            db.collection::<Document>(collection)
+                .find(query)
+                .projection(projection)
+                .limit(if kind == "asset" { 1 } else { 0 })
+                .await?,
+        )
+    };
     let mut seen = HashSet::new();
     let mut change = None;
     while let Some(row) = rows.try_next().await? {

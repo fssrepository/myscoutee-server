@@ -22,7 +22,7 @@ public final class AssetDerivedUpdatesEndpoint {
     @PostMapping(value = AssetDerivedUpdatesProtocol.STATUS, produces = "application/json")
     public ResponseEntity<?> status(HttpServletRequest request) throws java.io.IOException {
         return read(request, AssetDerivedUpdatesProtocol.StatusCommand.class, AssetDerivedUpdatesProtocol::valid,
-                command -> new AssetDerivedUpdatesProtocol.Result(owner.updateStatusVersionIfCurrent(command.version(), command.status(), command.previousStatus())));
+                command -> new AssetDerivedUpdatesProtocol.Result(owner.updateStatusVersionIfCurrent(command.version(), command.status(), command.previousStatus(), command.expectedVersion(), command.notification())));
     }
     private <T> ResponseEntity<?> read(HttpServletRequest request, Class<T> type, Predicate<T> valid, Function<T, Object> action)
             throws java.io.IOException {

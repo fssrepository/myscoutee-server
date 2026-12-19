@@ -19,6 +19,8 @@ import com.raxim.myscoutee.domain.events.repository.ActivityEventsRepository;
 import com.raxim.myscoutee.domain.chat.repository.ChatMessagesRepository;
 import com.raxim.myscoutee.domain.chat.service.ChatAttachmentLifecycleService;
 import com.raxim.myscoutee.domain.email.api.ScheduledMessages;
+import com.raxim.myscoutee.domain.notifications.api.NotificationDelivery;
+import com.raxim.myscoutee.domain.events.dto.EventVersionDto;
 
 @Tag("embedded")
 class EventLifecycleRecoveryTest {
@@ -44,7 +46,8 @@ class EventLifecycleRecoveryTest {
                 });
                 org.springframework.beans.factory.ObjectProvider<ActivityCounters> provider = mock(org.springframework.beans.factory.ObjectProvider.class);
                 when(provider.getObject()).thenReturn(mock(ActivityCounters.class));
-                var work = new EventLifecycleWork(mongo, null, attachments, notifications, mock(AffinityStatusChanges.class), provider);
+                var outbox = mock(NotificationDelivery.class);
+                var work = new EventLifecycleWork(mongo, null, attachments, notifications, mock(AffinityStatusChanges.class), provider, outbox);
                 var event = new ActivityEvent(); event.setSourceId("event"); event.setOwnerUserId("owner"); event.setStatus(ActivityEvent.STATUS_ACTIVE); event = events.save(event);
                 event.setStatus(ActivityEvent.STATUS_TRASHED); work.prepare(event, "owner", false, "trashed", "deleted", List.of("recipient"));
                 var trashed = events.save(event);
@@ -62,6 +65,24 @@ class EventLifecycleRecoveryTest {
                 assertThat(values.getFirst().getString("status")).isEqualTo("available");
                 assertThat(values.getFirst().getString("title")).isEqualTo("Keep title");
                 assertThat(values.get(1)).doesNotContainKey("lifecycleRevision");
+
+                var snapshot = events.findById(event.getId()).orElseThrow();
+                var version = new EventVersionDto(snapshot.getId(), snapshot.getUpdatedDate());
+                var owner = EventTestSupport.ownership(events, mongo);
+                var intent = new NotificationDelivery.NotificationIntent("event-review", "event", "event",
+                        "event-active-admins", List.of("recipient"), "title", "body", null, null, null, null, Map.of(), "owner");
+                assertThat(owner.updateStatusVersionIfCurrent(version, "UR", "A", snapshot.getVersion(), intent)).isTrue();
+                assertThat(owner.updateStatusVersionIfCurrent(version, "UR", "A", snapshot.getVersion(), intent)).isFalse();
+                var pending = events.findById(event.getId()).orElseThrow();
+                assertThat(pending.getLifecycleWork()).hasSize(1);
+                var receipt = "event-lifecycle:" + pending.getLifecycleWork().getFirst().id();
+                doThrow(new IllegalStateException("reply lost")).doReturn(Optional.empty()).when(outbox).enqueueOnce(receipt, intent);
+                assertThatThrownBy(() -> work.deliver(pending)).hasMessageContaining("reply lost");
+                work.deliver(events.findById(event.getId()).orElseThrow());
+                verify(outbox, times(2)).enqueueOnce(receipt, intent);
+                assertThat(events.findById(event.getId()).orElseThrow().getLifecycleWork()).isEmpty();
+                var updated = mongo.getCollection("chatMessages").find().first().getList("attachments", Document.class);
+                assertThat(updated.getFirst().getString("status")).isEqualTo("unavailable");
             }
         }
     }

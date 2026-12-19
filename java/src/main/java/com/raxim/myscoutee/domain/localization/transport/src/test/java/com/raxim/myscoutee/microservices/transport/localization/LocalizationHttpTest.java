@@ -23,6 +23,7 @@ import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.*;
 import org.springframework.boot.SpringBootConfiguration;
 import org.springframework.boot.autoconfigure.EnableAutoConfiguration;
@@ -242,7 +243,7 @@ class LocalizationHttpTest {
             var bundles = mock(I18nBundleRepository.class);
             var messages = mock(I18nMessageRepository.class);
             when(bundles.findAll()).thenAnswer(call -> List.of(bundle("en"), bundle("hu")));
-            when(messages.findAll()).thenAnswer(call -> List.of(message("en"), message("hu")));
+            when(messages.streamCatalog()).thenAnswer(call -> Stream.of(message("en"), message("hu")));
             return spy(new I18nService(messages, bundles));
         }
         private I18nBundle bundle(String language) {

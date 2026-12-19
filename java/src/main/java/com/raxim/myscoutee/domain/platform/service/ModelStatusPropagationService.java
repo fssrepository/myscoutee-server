@@ -1,6 +1,6 @@
 package com.raxim.myscoutee.domain.platform.service;
 
-import com.raxim.myscoutee.domain.chat.api.AttachmentLifecycle;
+import com.raxim.myscoutee.common.config.mongo.MongoStatusUpdates;
 
 import java.time.Instant;
 import java.time.format.DateTimeParseException;
@@ -12,14 +12,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-import org.springframework.data.mongodb.core.MongoTemplate;
-import org.springframework.data.mongodb.core.query.Criteria;
-import org.springframework.data.mongodb.core.query.Query;
-import org.springframework.data.mongodb.core.query.Update;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
 
-import com.mongodb.client.result.UpdateResult;
 import com.raxim.myscoutee.domain.events.api.EventOwnership.Event;
 import com.raxim.myscoutee.domain.events.api.MemberDirectory.Member;
 import com.raxim.myscoutee.domain.assets.api.AssetOwnership.Asset;
@@ -30,7 +25,6 @@ import com.raxim.myscoutee.domain.events.dto.EventVersionDto;
 import com.raxim.myscoutee.domain.events.api.MemberDirectory;
 import com.raxim.myscoutee.domain.assets.api.AssetOwnershipReads;
 import com.raxim.myscoutee.domain.accounts.api.ProfileDirectory;
-import com.raxim.myscoutee.domain.notifications.api.NotificationDelivery;
 import com.raxim.myscoutee.domain.notifications.api.NotificationDelivery.NotificationIntent;
 
 @Service
@@ -54,9 +48,6 @@ public class ModelStatusPropagationService implements com.raxim.myscoutee.domain
     private final MemberDirectory activityMembersRepository;
     private final AssetOwnershipReads assetsRepository;
     private final com.raxim.myscoutee.domain.assets.api.AssetDerivedUpdates assetDerivedUpdates;
-    private final MongoTemplate mongoTemplate;
-    private final NotificationDelivery notificationOutboxService;
-    private final AttachmentLifecycle chatAttachmentLifecycleService;
 
     public ModelStatusPropagationService(
             ProfileDirectory usersRepository,
@@ -64,19 +55,13 @@ public class ModelStatusPropagationService implements com.raxim.myscoutee.domain
             EventDerivedUpdates eventDerivedUpdates,
             MemberDirectory activityMembersRepository,
             AssetOwnershipReads assetsRepository,
-            com.raxim.myscoutee.domain.assets.api.AssetDerivedUpdates assetDerivedUpdates,
-            MongoTemplate mongoTemplate,
-            NotificationDelivery notificationOutboxService,
-            AttachmentLifecycle chatAttachmentLifecycleService) {
+            com.raxim.myscoutee.domain.assets.api.AssetDerivedUpdates assetDerivedUpdates) {
         this.usersRepository = usersRepository;
         this.activityEventsRepository = activityEventsRepository;
         this.eventDerivedUpdates = eventDerivedUpdates;
         this.activityMembersRepository = activityMembersRepository;
         this.assetsRepository = assetsRepository;
         this.assetDerivedUpdates = assetDerivedUpdates;
-        this.mongoTemplate = mongoTemplate;
-        this.notificationOutboxService = notificationOutboxService;
-        this.chatAttachmentLifecycleService = chatAttachmentLifecycleService;
     }
 
     public ModelStatusPropagationOutcome applyForUser(String userId) {
@@ -146,6 +131,7 @@ public class ModelStatusPropagationService implements com.raxim.myscoutee.domain
             if (StringUtils.hasText(sourceId)) {
                 targetSourceIds.add(sourceId);
             }
+            if (MongoStatusUpdates.hasModerationHold(event.getModerationStatus())) continue;
             AdminStatusSnapshot adminStatus = adminStatusSnapshot(adminIdsBySourceId.get(sourceId), usersById);
             String nextStatus = eventSuppressionStatus(adminStatus);
             if (StringUtils.hasText(nextStatus)) {
@@ -179,6 +165,7 @@ public class ModelStatusPropagationService implements com.raxim.myscoutee.domain
             if (StringUtils.hasText(assetId)) {
                 targetAssetIds.add(assetId);
             }
+            if (MongoStatusUpdates.hasModerationHold(asset.getModerationStatus())) continue;
             AdminStatusSnapshot responsibleStatus = adminStatusSnapshot(responsibleUserIdsByAssetId.get(assetId), usersById);
             String nextStatus = eventSuppressionStatus(responsibleStatus);
             if (StringUtils.hasText(nextStatus)) {
@@ -224,12 +211,8 @@ public class ModelStatusPropagationService implements com.raxim.myscoutee.domain
         if (!StringUtils.hasText(previousStatus)) {
             previousStatus = STATUS_ACTIVE;
         }
-        boolean updated = updateEventStatusIfSnapshotCurrent(event, suppressionStatus, previousStatus);
-        if (updated) {
-            enqueueEventStatusNotification(event, suppressionStatus, previousStatus);
-            markEventAttachmentUnavailable(event, suppressionStatus);
-        }
-        return updated;
+        return eventDerivedUpdates.updateStatusVersionIfCurrent(new EventVersionDto(event.getId(), event.getUpdatedDate()),
+                suppressionStatus, previousStatus, event.getVersion(), eventStatusNotification(event, suppressionStatus, previousStatus));
     }
 
     private boolean restoreEventIfSuppressed(Event event, Map<String, Integer> acceptedMemberCountsBySourceId) {
@@ -245,15 +228,8 @@ public class ModelStatusPropagationService implements com.raxim.myscoutee.domain
         }
         String previousStatus = safeText(event.getStatusBeforeSuppression());
         String restoredStatus = StringUtils.hasText(previousStatus) ? previousStatus : STATUS_ACTIVE;
-        boolean updated = updateEventStatusIfSnapshotCurrent(
-                event,
-                restoredStatus,
-                null);
-        if (updated) {
-            enqueueEventStatusNotification(event, restoredStatus, currentStatus);
-            markEventAttachmentAvailable(event);
-        }
-        return updated;
+        return eventDerivedUpdates.updateStatusVersionIfCurrent(new EventVersionDto(event.getId(), event.getUpdatedDate()),
+                restoredStatus, null, event.getVersion(), eventStatusNotification(event, restoredStatus, currentStatus));
     }
 
     private boolean suppressAsset(Asset asset, String suppressionStatus) {
@@ -274,12 +250,9 @@ public class ModelStatusPropagationService implements com.raxim.myscoutee.domain
         if (!StringUtils.hasText(previousStatus)) {
             previousStatus = STATUS_ACTIVE;
         }
-        boolean updated = assetDerivedUpdates.updateStatusVersionIfCurrent(new com.raxim.myscoutee.domain.assets.dto.AssetVersionDto(asset.getId(), asset.getUpdatedDate()), suppressionStatus, previousStatus);
-        if (updated) {
-            enqueueAssetStatusNotification(asset, suppressionStatus, previousStatus);
-            markAssetAttachmentUnavailable(asset, suppressionStatus);
-        }
-        return updated;
+        return assetDerivedUpdates.updateStatusVersionIfCurrent(
+                new com.raxim.myscoutee.domain.assets.dto.AssetVersionDto(asset.getId(), asset.getUpdatedDate()),
+                suppressionStatus, previousStatus, asset.getVersion(), assetStatusNotification(asset, suppressionStatus, previousStatus));
     }
 
     private boolean restoreAssetIfSuppressed(Asset asset, AdminStatusSnapshot responsibleStatus) {
@@ -298,52 +271,15 @@ public class ModelStatusPropagationService implements com.raxim.myscoutee.domain
         }
         String previousStatus = safeText(asset.getStatusBeforeSuppression());
         String restoredStatus = StringUtils.hasText(previousStatus) ? previousStatus : STATUS_ACTIVE;
-        boolean updated = assetDerivedUpdates.updateStatusVersionIfCurrent(
+        return assetDerivedUpdates.updateStatusVersionIfCurrent(
                 new com.raxim.myscoutee.domain.assets.dto.AssetVersionDto(asset.getId(), asset.getUpdatedDate()),
-                restoredStatus,
-                null);
-        if (updated) {
-            enqueueAssetStatusNotification(asset, restoredStatus, currentStatus);
-            markAssetAttachmentAvailable(asset);
-        }
-        return updated;
+                restoredStatus, null, asset.getVersion(), assetStatusNotification(asset, restoredStatus, currentStatus));
     }
 
-    private void markEventAttachmentUnavailable(Event event, String reason) {
-        String sourceId = normalizeId(event == null ? null : event.getSourceId());
-        if (chatAttachmentLifecycleService != null && StringUtils.hasText(sourceId)) {
-            chatAttachmentLifecycleService.markEventUnavailable(sourceId, reason);
-        }
-    }
-
-    private void markEventAttachmentAvailable(Event event) {
-        String sourceId = normalizeId(event == null ? null : event.getSourceId());
-        if (chatAttachmentLifecycleService != null && StringUtils.hasText(sourceId)) {
-            chatAttachmentLifecycleService.markEventAvailable(sourceId);
-        }
-    }
-
-    private void markAssetAttachmentUnavailable(Asset asset, String reason) {
-        String assetId = normalizeId(asset == null ? null : asset.getAssetId());
-        if (chatAttachmentLifecycleService != null && StringUtils.hasText(assetId)) {
-            chatAttachmentLifecycleService.markAssetUnavailable(assetId, reason);
-        }
-    }
-
-    private void markAssetAttachmentAvailable(Asset asset) {
-        String assetId = normalizeId(asset == null ? null : asset.getAssetId());
-        if (chatAttachmentLifecycleService != null && StringUtils.hasText(assetId)) {
-            chatAttachmentLifecycleService.markAssetAvailable(assetId);
-        }
-    }
-
-    private void enqueueAssetStatusNotification(Asset asset, String nextStatus, String previousStatus) {
-        if (asset == null || notificationOutboxService == null) {
-            return;
-        }
+    private NotificationIntent assetStatusNotification(Asset asset, String nextStatus, String previousStatus) {
         String assetId = normalizeId(asset.getAssetId());
         if (!StringUtils.hasText(assetId)) {
-            return;
+            return null;
         }
         String normalizedNextStatus = safeText(nextStatus);
         String title;
@@ -372,12 +308,12 @@ public class ModelStatusPropagationService implements com.raxim.myscoutee.domain
             type = "asset-restored";
             scope = "asset-active-managers";
         } else {
-            return;
+            return null;
         }
         if (recipients.isEmpty()) {
-            return;
+            return null;
         }
-        notificationOutboxService.enqueue(new NotificationIntent(
+        return new NotificationIntent(
                 type,
                 "asset",
                 assetId,
@@ -394,16 +330,13 @@ public class ModelStatusPropagationService implements com.raxim.myscoutee.domain
                         "assetTitle", assetTitle(asset),
                         "assetStatus", normalizedNextStatus,
                         "previousStatus", safeText(previousStatus)),
-                safeText(asset.getUpdatedUser())));
+                safeText(asset.getUpdatedUser()));
     }
 
-    private void enqueueEventStatusNotification(Event event, String nextStatus, String previousStatus) {
-        if (event == null || notificationOutboxService == null) {
-            return;
-        }
+    private NotificationIntent eventStatusNotification(Event event, String nextStatus, String previousStatus) {
         String sourceId = normalizeId(event.getSourceId());
         if (!StringUtils.hasText(sourceId)) {
-            return;
+            return null;
         }
         String normalizedNextStatus = safeText(nextStatus);
         String title;
@@ -432,12 +365,12 @@ public class ModelStatusPropagationService implements com.raxim.myscoutee.domain
             type = "event-restored";
             scope = "event-active-admins";
         } else {
-            return;
+            return null;
         }
         if (recipients.isEmpty()) {
-            return;
+            return null;
         }
-        notificationOutboxService.enqueue(new NotificationIntent(
+        return new NotificationIntent(
                 type,
                 "event",
                 sourceId,
@@ -454,14 +387,8 @@ public class ModelStatusPropagationService implements com.raxim.myscoutee.domain
                         "eventTitle", eventTitle(event),
                         "eventStatus", normalizedNextStatus,
                         "previousStatus", safeText(previousStatus)),
-                safeText(event.getUpdatedUser())));
+                safeText(event.getUpdatedUser()));
     }
-
-    private boolean updateEventStatusIfSnapshotCurrent(Event event, String nextStatus, String previousStatus) {
-        return eventDerivedUpdates.updateStatusVersionIfCurrent(new EventVersionDto(event.getId(), event.getUpdatedDate()), nextStatus, previousStatus);
-    }
-
-
 
     private boolean canRestoreEvent(Event event, Map<String, Integer> acceptedMemberCountsBySourceId) {
         if (!isOperationalEvent(event)) {

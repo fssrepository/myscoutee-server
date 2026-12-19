@@ -45,6 +45,13 @@ const RULE: &str = "affinity-recompute";
 const TASKS: &str = "affinityRecomputeTasks";
 const FAILED: &str = "admin.jobs.run.detail.affinity.failed";
 
+fn due_tasks(stamp: &str) -> Document {
+    doc! {"$or":[
+        {"status":"pending","availableAtIso":{"$lte":stamp}},
+        {"status":"running","leaseUntilIso":{"$gt":"","$lte":stamp}}
+    ]}
+}
+
 pub fn start(
     stream: &Changes,
     registry: Arc<NotificationRuleRegistry>,
@@ -64,7 +71,13 @@ pub fn start(
         stream.watch(Subscription {
             name: RULE,
             collections: vec![TASKS, "notificationRuleConfigs"],
-            fields: vec!["availableAtIso", "enabled", "status", "baseGroupId"],
+            fields: vec![
+                "availableAtIso",
+                "leaseUntilIso",
+                "enabled",
+                "status",
+                "baseGroupId",
+            ],
             before_wakeup: Some(Arc::new(move || wake.store(true, Ordering::Release))),
             disconnect: None,
             run: Arc::new(move || {
@@ -84,7 +97,10 @@ pub fn start(
             let tasks = registry.db.collection::<Document>(TASKS);
             loop {
                 tokio::time::sleep(Duration::from_secs(1)).await;
-                let due = tasks.find_one(doc!{"status":"pending","availableAtIso":{"$lte":iso(OffsetDateTime::now_utc())}}).projection(doc!{"_id":1}).await;
+                let due = tasks
+                    .find_one(due_tasks(&iso(OffsetDateTime::now_utc())))
+                    .projection(doc! {"_id":1})
+                    .await;
                 if let Ok(Some(_)) = due {
                     let _ = run(&registry, &login, &labels, true, false).await;
                 }
@@ -166,9 +182,23 @@ impl RecomputeWorker<'_> {
             .outbox
             .db
             .collection::<Document>(TASKS)
-            .find_one(doc! {"baseGroupId":group,"status":"pending"})
-            .sort(doc! {"availableAtIso":1})
-            .projection(doc! {"availableAtIso":1})
+            // Compare only the earliest pending task and lease in this group.
+            .aggregate([
+                doc! {"$match":{"baseGroupId":group,"status":"pending"}},
+                doc! {"$sort":{"availableAtIso":1}},
+                doc! {"$limit":1},
+                doc! {"$project":{"availableAtIso":1}},
+                doc! {"$unionWith":{"coll":TASKS,"pipeline":[
+                    {"$match":{"baseGroupId":group,"status":"running","leaseUntilIso":{"$gt":""}}},
+                    {"$sort":{"leaseUntilIso":1}},
+                    {"$limit":1},
+                    {"$project":{"availableAtIso":"$leaseUntilIso"}}
+                ]}},
+                doc! {"$sort":{"availableAtIso":1}},
+                doc! {"$limit":1},
+            ])
+            .await?
+            .try_next()
             .await?;
         let at = first
             .as_ref()
@@ -246,8 +276,8 @@ impl RecomputeWorker<'_> {
         let start = Instant::now();
         let stamp = iso(now);
         let tasks = db.collection::<Document>(TASKS);
-        let mut filter =
-            doc! {"baseGroupId":group,"status":"pending","availableAtIso":{"$lte":&stamp}};
+        let mut filter = due_tasks(&stamp);
+        filter.insert("baseGroupId", group);
         let view =
             doc! {"targetType":1,"targetId":1,"availableAtIso":1,"updatedDate":1,"createdDate":1};
         let mut leased: Vec<Document> = tasks

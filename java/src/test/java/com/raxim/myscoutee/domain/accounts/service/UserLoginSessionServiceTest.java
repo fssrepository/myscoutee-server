@@ -136,7 +136,9 @@ class UserLoginSessionServiceTest {
     }
 
     private UserLoginSessionService service(int maxActiveSessions) {
-        return new UserLoginSessionService(mongo, audits, outbox, maxActiveSessions);
+        var messages = new org.springframework.context.support.StaticMessageSource();
+        messages.addMessage("notification.security.login.new.message", java.util.Locale.getDefault(), "New login from {clientLabel}.");
+        return new UserLoginSessionService(mongo, audits, outbox, maxActiveSessions, messages);
     }
 
     private UserSessionLoginRequestDto login(String attempt) {

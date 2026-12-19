@@ -187,8 +187,7 @@ func (w AssetLifecycleWork) TakeOver(ctx context.Context, user bson.M, q dto.Ass
 	if next == nil {
 		return nil, 200
 	}
-	_, err = db.Collection("assetRequests").UpdateMany(ctx, bson.M{"assetId": id, "ownerUserId": owner}, bson.M{"$set": bson.M{"ownerUserId": actor}})
-	if err != nil || w.Deliver(ctx, db, next) != nil {
+	if w.Deliver(ctx, db, next) != nil {
 		return nil, 503
 	}
 	return changedAssetCard(ctx, db, next, actor)

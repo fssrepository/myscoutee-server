@@ -9,6 +9,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
 
@@ -84,9 +85,8 @@ public class AffinityRecomputeWorkerService {
         var registry = taskService.notificationRuleRegistry();
         // Do not query every workspace's remote rule once a second when there is
         // no due work in this database. The existing scheduled rule still owns admission.
-        if (registry != null && mongoTemplate.exists(Query.query(Criteria.where("status")
-                .is(AffinityRecomputeTaskService.STATUS_PENDING)
-                .and("availableAtIso").lte(Instant.now().toString())), AffinityRecomputeTask.class)) {
+        if (registry != null && mongoTemplate.exists(
+                Query.query(AffinityRecomputeTaskService.dueAt(Instant.now())), AffinityRecomputeTask.class)) {
             registry.forEachGroup(NotificationJobs.RULE_AFFINITY_RECOMPUTE, this::runDueTasksForCurrentDatabaseInGroup);
         }
     }
@@ -223,7 +223,7 @@ public class AffinityRecomputeWorkerService {
         int leasedCount = 0;
         try {
             Instant effectiveNow = now == null ? Instant.now() : now;
-            List<AffinityRecomputeTask> dueTasks = taskService.findPendingDueTasks(effectiveNow, effectiveDueTaskLimit());
+            List<AffinityRecomputeTask> dueTasks = taskService.findDueTasks(effectiveNow, effectiveDueTaskLimit());
             dueTasks = dueTasks == null ? List.of() : dueTasks;
             dueCount = dueTasks.size();
             long readMs = elapsedMs(readStartMs);
@@ -265,10 +265,9 @@ public class AffinityRecomputeWorkerService {
             return null;
         }
         Instant leaseUntil = now.plus(effectiveLeaseDuration());
-        Query query = new Query(Criteria.where("_id").is(task.getId())
-                .and("baseGroupId").is(JobGroupContext.groupId())
-                .and("status").is(AffinityRecomputeTaskService.STATUS_PENDING)
-                .and("availableAtIso").lte(now.toString()));
+        Query query = Query.query(AffinityRecomputeTaskService.dueAt(now))
+                .addCriteria(Criteria.where("_id").is(task.getId())
+                        .and("baseGroupId").is(JobGroupContext.groupId()));
         Update update = new Update()
                 .set("status", AffinityRecomputeTaskService.STATUS_RUNNING)
                 .set("leaseUntilIso", leaseUntil.toString())
@@ -450,8 +449,20 @@ public class AffinityRecomputeWorkerService {
         }
     }
 
+    private AffinityRecomputeTask currentLease(AffinityRecomputeTask task) {
+        // Enqueue can change the version without changing the lease. A new claim changes the attempt.
+        return taskService.findByTaskKey(task.getTaskKey()).filter(latest ->
+                AffinityRecomputeTaskService.STATUS_RUNNING.equals(latest.getStatus())
+                        && Objects.equals(task.getId(), latest.getId())
+                        && Objects.equals(task.getBaseGroupId(), latest.getBaseGroupId())
+                        && Objects.equals(task.getWorkerId(), latest.getWorkerId())
+                        && Objects.equals(task.getAttemptCount(), latest.getAttemptCount()))
+                .orElse(null);
+    }
+
     private void finish(AffinityRecomputeTask task) {
-        AffinityRecomputeTask latest = taskService.findByTaskKey(task.getTaskKey()).orElse(task);
+        AffinityRecomputeTask latest = currentLease(task);
+        if (latest == null) return;
         String nowIso = Instant.now().toString();
         boolean pendingCounterTracked = Boolean.TRUE.equals(latest.getPendingCounterTracked());
         boolean rerunRequested = Boolean.TRUE.equals(latest.getRerunRequested());
@@ -478,7 +489,8 @@ public class AffinityRecomputeWorkerService {
     }
 
     private void fail(AffinityRecomputeTask task, RuntimeException exception) {
-        AffinityRecomputeTask latest = taskService.findByTaskKey(task.getTaskKey()).orElse(task);
+        AffinityRecomputeTask latest = currentLease(task);
+        if (latest == null) return;
         String nowIso = Instant.now().toString();
         boolean pendingCounterTracked = Boolean.TRUE.equals(latest.getPendingCounterTracked());
         latest.setStatus(AffinityRecomputeTaskService.STATUS_FAILED);

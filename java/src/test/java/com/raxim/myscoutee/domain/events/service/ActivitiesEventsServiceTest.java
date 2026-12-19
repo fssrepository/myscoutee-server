@@ -216,7 +216,7 @@ class ActivitiesEventsServiceTest {
         lenient().when(counterProvider.getObject()).thenReturn(userActivityCountersService);
         org.springframework.test.util.ReflectionTestUtils.setField(service, "lifecycleWork",
                 new EventLifecycleWork(mongoTemplate, null, chatAttachmentLifecycleService,
-                        scheduledMessageTaskService, affinityRecomputeTaskService, counterProvider));
+                        scheduledMessageTaskService, affinityRecomputeTaskService, counterProvider, notificationOutboxService));
         var lifecycleChats = org.mockito.Mockito.mock(com.raxim.myscoutee.domain.chat.api.ChatDirectory.class);
         org.springframework.test.util.ReflectionTestUtils.setField(service, "lifecycleChats", lifecycleChats);
         lenient().doReturn(java.util.Optional.of(org.mockito.Mockito.mock(com.raxim.myscoutee.domain.chat.api.ChatDirectory.Chat.class)))
@@ -1525,6 +1525,8 @@ class ActivitiesEventsServiceTest {
         assertThat(result).isNotNull();
         assertThat(result.sourceId()).isEqualTo("slot-1");
         assertThat(result.stageStatus()).isEqualTo("F");
+        verify(activitiesEventLeaderboardService).queryTournamentState("slot-1", "stage-1");
+        verify(activitiesEventLeaderboardService, never()).queryTournamentState("event-1", "stage-1");
         verify(affinityRecomputeTaskService).enqueueEventChanged("event-1", "host");
         verify(userActivityCountersService, never()).refreshEventCountersForDocuments(anyList());
     }
@@ -1624,8 +1626,6 @@ class ActivitiesEventsServiceTest {
         ActivityEvent parent = event("event-1", "host", 0d);
         parent.setAcceptedMemberUserIds(List.of("host", "nova", "riley"));
         parent.setSubEvents(List.of(stage("final", "SR")));
-        ActivityMember hostFinalMember = acceptedGroupMember("final:group:1", "host");
-        ActivityMember rileyFinalMember = acceptedGroupMember("final:group:1", "riley");
         EventLeaderboardStateDto finalState = new EventLeaderboardStateDto(
                 "event-1",
                 "final",
@@ -1648,12 +1648,9 @@ class ActivitiesEventsServiceTest {
         when(homeUserProfileService.resolveCurrentUser("host")).thenReturn(host);
         when(activityEventsRepository.findBySourceId("event-1")).thenReturn(List.of(parent));
         when(activityEventsRepository.saveAll(anyList())).thenAnswer(invocation -> invocation.getArgument(0));
-        when(activityMembersRepository.findByOwnerPatternAndStatus(
-                "group", "^\\Qfinal\\E:group:", "accepted"))
-                .thenReturn(List.of(hostFinalMember, rileyFinalMember));
         when(activitySubEventStageRuntimeRepository.findByOwnerIdAndSubEventId("event-1", "final"))
                 .thenReturn(Optional.empty());
-        when(activitiesEventLeaderboardService.queryState("event-1", "final")).thenReturn(finalState);
+        when(activitiesEventLeaderboardService.queryTournamentState("event-1", "final")).thenReturn(finalState);
 
         EventStageActionResultDto result = service.applyStageAction(
                 new com.raxim.myscoutee.domain.events.dto.EventsDtos.EventStageActionRequestDto(
@@ -1804,18 +1801,15 @@ class ActivitiesEventsServiceTest {
         parent.setSubEvents(List.of(
                 stage("qualifiers", "F"),
                 stage("final", "RS")));
-        ActivityMember hostFinalMember = acceptedGroupMember("final:group:1", "host");
-        ActivityMember rileyFinalMember = acceptedGroupMember("final:group:1", "riley");
 
         when(homeUserProfileService.resolveCurrentUser("host")).thenReturn(host);
         when(activityEventsRepository.findBySourceId("event-1"))
                 .thenReturn(List.of(parent), List.of());
         when(activityEventsRepository.saveAll(anyList())).thenAnswer(invocation -> invocation.getArgument(0));
-        when(activityMembersRepository.findByOwnerPatternAndStatus(
-                "group", "^\\Qfinal\\E:group:", "accepted"))
-                .thenReturn(List.of(hostFinalMember, rileyFinalMember));
         when(activitySubEventStageRuntimeRepository.findByOwnerIdAndSubEventId("event-1", "final"))
                 .thenReturn(Optional.empty());
+        when(activitiesEventLeaderboardService.stageAudience(eq("event-1"), any(), any()))
+                .thenReturn(Optional.of(List.of("host", "riley")));
         when(eventSchedulerProvider.getIfAvailable()).thenReturn(eventScheduler);
         when(eventScheduler.generateTournamentStagePlansForEvents(
                 eq(List.of("event-1")),
@@ -1900,6 +1894,24 @@ class ActivitiesEventsServiceTest {
         EventDto result = service.sync(eventPayload("sync-draft-1", "draft-1", "host", false));
 
         assertThat(result).isNull();
+        verify(activityEventsRepository, never()).saveAll(anyList());
+        verify(affinityRecomputeTaskService, never()).enqueueEventChanged(anyString(), anyString());
+    }
+
+    @Test
+    void eventCreationCannotReuseAnotherOwnersSourceOrUseAnotherPayment() {
+        Users host = new Users();
+        host.setId("host");
+        host.setName("Host User");
+        when(homeUserProfileService.resolveCurrentUser("host")).thenReturn(host);
+        when(activityEventsRepository.existsBySourceId("draft-1")).thenReturn(true, false);
+        var request = org.mockito.Mockito.spy(eventPayload("sync-draft-1", "draft-1", "host", false));
+        assertThat(service.sync(request)).isNull();
+        verify(activitiesMembersService, never()).queryOwnerSnapshot("event", "draft-1");
+        org.mockito.Mockito.doReturn("other-session").when(request).paymentSessionId();
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> service.sync(request))
+                .isInstanceOf(org.springframework.web.server.ResponseStatusException.class);
+        verify(paymentService).matchesEventBooking(eq("other-session"), eq("host"), eq("draft-1"), any());
         verify(activityEventsRepository, never()).saveAll(anyList());
         verify(affinityRecomputeTaskService, never()).enqueueEventChanged(anyString(), anyString());
     }
@@ -2242,6 +2254,8 @@ class ActivitiesEventsServiceTest {
 
         assertThat(result).isNotNull();
         assertThat(savedEvent.get()).satisfies(event -> {
+            assertThat(event.getId()).isEqualTo("event:event-1");
+            assertThat(event.getSyncKey()).isEqualTo("sync-event-1");
             assertThat(event.getSourceId()).isEqualTo("event-1");
             assertThat(event.getStatus()).isEqualTo(ActivityEvent.STATUS_DRAFT);
             assertThat(event.getSlotsEnabled()).isFalse();
@@ -3077,15 +3091,6 @@ class ActivitiesEventsServiceTest {
                 null,
                 null,
                 List.of());
-    }
-
-    private ActivityMember acceptedGroupMember(String ownerId, String userId) {
-        ActivityMember member = new ActivityMember();
-        member.setOwnerType("group");
-        member.setOwnerId(ownerId);
-        member.setUserId(userId);
-        member.setStatus("accepted");
-        return member;
     }
 
     private EventDetailDto eventPayload(

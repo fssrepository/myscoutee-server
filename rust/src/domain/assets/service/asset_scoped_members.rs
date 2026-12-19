@@ -1,7 +1,7 @@
 use super::{
     asset_requests::{
         asset_requests, booking_scope, deleted_request, member_request, member_requests_patch,
-        request_id, request_profiles, save_asset_requests,
+        removed_asset_member, request_id, request_profiles, save_asset_requests,
     },
     asset_tickets::text,
 };
@@ -94,17 +94,32 @@ fn replace_scoped_requests(
         by_user.entry(uid).or_default().push(i);
     }
     let mut active = HashMap::<_, usize>::new();
-    let mut booking = None;
-    for r in asset_requests(current).filter(|r| booking_scope(r) == (event, stage)) {
-        if booking.is_none() {
-            booking = r.get_document("booking").ok()
+    let mut window = None;
+    for r in asset_requests(current)
+        .filter(|r| booking_scope(r) == (event, stage) && !deleted_request(r))
+    {
+        if window.is_none() {
+            window = r.get_document("booking").ok()
         }
-        if !deleted_request(r) {
-            *active.entry(text(r, "userId")).or_default() += 1;
+        *active.entry(text(r, "userId")).or_default() += 1;
+    }
+    // A new member shares the booking window, never another person's payment or consent.
+    let mut booking = doc! {"eventId":event,"subEventId":stage,"slotKey":stage,"quantity":1,"acceptedPolicyIds":[]};
+    if let Some(window) = window {
+        for key in [
+            "eventTitle",
+            "subEventTitle",
+            "slotKey",
+            "slotLabel",
+            "timeframe",
+            "startAtIso",
+            "endAtIso",
+        ] {
+            if let Some(value) = window.get(key) {
+                booking.insert(key, value.clone());
+            }
         }
     }
-    let minimal = doc! {"eventId":event,"subEventId":stage,"slotKey":stage,"quantity":1,"acceptedPolicyIds":[]};
-    let booking = booking.unwrap_or(&minimal);
     let mut retained = HashSet::new();
     let mut result = Vec::new();
     for prev in asset_requests(current) {
@@ -119,6 +134,7 @@ fn replace_scoped_requests(
         }
         if idx.is_none()
             && active.get(uid) == Some(&1)
+            && !deleted_request(prev)
             && let Some([i]) = by_user.get(uid).map(Vec::as_slice)
         {
             idx = Some(*i)
@@ -131,9 +147,9 @@ fn replace_scoped_requests(
         {
             prev.clone()
         } else if let Some(i) = idx
-            && text(&members[i], "status") != "deleted"
+            && !removed_asset_member(&members[i])
         {
-            scoped_request(&members[i], Some(prev), profiles.get(uid), booking, now)
+            scoped_request(&members[i], Some(prev), profiles.get(uid), &booking, now)
         } else {
             let mut removed = prev.clone();
             removed.insert("status", "D");
@@ -143,12 +159,8 @@ fn replace_scoped_requests(
     }
     for (i, m) in members.iter().enumerate() {
         let uid = text(m, "userId");
-        if !uid.is_empty()
-            && uid != owner
-            && !retained.contains(&i)
-            && text(m, "status") != "deleted"
-        {
-            result.push(scoped_request(m, None, profiles.get(uid), booking, now))
+        if !uid.is_empty() && uid != owner && !retained.contains(&i) && !removed_asset_member(m) {
+            result.push(scoped_request(m, None, profiles.get(uid), &booking, now))
         }
     }
     Ok(result)
@@ -188,4 +200,34 @@ pub async fn replace_scoped_asset_members(
         before: current,
         after,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn scoped_booking_window() {
+        let paid = doc! {"eventId":"e","subEventId":"s","startAtIso":"start","quantity":2,"paymentSessionId":"p","acceptedPolicyIds":["policy"],"totalAmount":80,"inventoryApplied":true};
+        let asset = doc! {"ownerUserId":"owner","requests":[{"_id":"a","userId":"a","status":"accepted","booking":paid}]};
+        let members = [
+            doc! {"id":"a","userId":"a","status":"removed"},
+            doc! {"userId":"b","status":"pending"},
+        ];
+        let rows =
+            replace_scoped_requests(&asset, "e", "s", &members, &HashMap::new(), "now").unwrap();
+        assert_eq!(rows.len(), 2);
+        assert!(deleted_request(&rows[0]));
+        assert_eq!(
+            text(rows[0].get_document("booking").unwrap(), "paymentSessionId"),
+            "p"
+        );
+        let next = rows[1].get_document("booking").unwrap();
+        assert_eq!(text(next, "startAtIso"), "start");
+        assert_eq!(next.get_i32("quantity").unwrap(), 1);
+        assert!(next.get_array("acceptedPolicyIds").unwrap().is_empty());
+        for key in ["paymentSessionId", "totalAmount", "inventoryApplied"] {
+            assert!(!next.contains_key(key));
+        }
+    }
 }

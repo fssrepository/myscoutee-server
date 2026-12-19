@@ -8,7 +8,7 @@ use crate::domain::{
     events::dto::events_dtos::EventSyncRequest, groups::api::base_groups::base_id,
 };
 use axum::http::StatusCode;
-use mongodb::bson::{self, oid::ObjectId};
+use mongodb::bson;
 use mongodb::{
     Database,
     bson::{Bson, Document, doc},
@@ -277,7 +277,7 @@ fn sync_definition(
     let inherited = |key: &str| first_non_blank([get(key), text(old, key)]).unwrap_or_default();
     let now = text(row, "updatedDate").to_owned();
     if is_new {
-        row.insert("_id", ObjectId::new());
+        row.insert("_id", format!("event:{}", text(row, "sourceId")));
         row.insert("syncKey", get("syncKey"));
         row.insert("createdDate", now.clone());
         row.insert("createdUser", text(user, "userId"));
@@ -951,6 +951,23 @@ pub async fn sync_event(
     )
     .await
     .map_err(payment_status)?;
+    if q.payment_session_id
+        .as_deref()
+        .is_some_and(|s| !s.trim().is_empty())
+    {
+        let slot = q
+            .next_slot
+            .as_ref()
+            .and_then(|s| s.id.as_deref())
+            .unwrap_or_default()
+            .trim();
+        if payment
+            .as_ref()
+            .is_none_or(|p| text(p, "slotSourceId") != slot)
+        {
+            return Err(StatusCode::FORBIDDEN);
+        }
+    }
     sync.save(db).await?;
     if stored_status(&sync.event) != "DR" && sync.event.get_bool("generated") != Ok(true) {
         register_event(db, &sync.event).await?;

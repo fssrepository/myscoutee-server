@@ -258,6 +258,14 @@ public class UserRatesService implements com.raxim.myscoutee.domain.affinity.api
             return new UserRatesSyncResponseDto(List.of(), List.of());
         }
 
+        RatingSessionDto session = ratingSession.resolveRatingSession(null);
+        String actorId = session == null || session.identity() == null ? null : normalizeOptionalId(session.identity().userId());
+        if (actorId == null) {
+            var failed = request.rates().stream().filter(Objects::nonNull)
+                    .map(rate -> normalizeId(rate.id())).filter(StringUtils::hasText).toList();
+            return new UserRatesSyncResponseDto(List.of(), failed);
+        }
+
         Map<String, UserRate> normalizedRatesByNaturalKey = new LinkedHashMap<>();
         Map<String, Double> previousScoresByNaturalKey = new LinkedHashMap<>();
         Set<String> affectedHomeProjectionOwnerIds = new LinkedHashSet<>();
@@ -290,7 +298,7 @@ public class UserRatesService implements com.raxim.myscoutee.domain.affinity.api
                 if (StringUtils.hasText(rate.id())) failedRateIds.add(rate.id());
                 continue;
             }
-            NormalizedRate normalizedResult = normalizeRecord(rate, affectedHomeProjectionOwnerIds, participantProfiles);
+            NormalizedRate normalizedResult = normalizeRecord(rate, actorId, affectedHomeProjectionOwnerIds, participantProfiles);
             if (normalizedResult == null || normalizedResult.rate() == null) {
                 String failedId = rate == null ? "" : normalizeId(rate.id());
                 if (StringUtils.hasText(failedId)) {
@@ -817,7 +825,8 @@ public class UserRatesService implements com.raxim.myscoutee.domain.affinity.api
         return new ArrayList<>(deduped.values());
     }
 
-    private NormalizedRate normalizeRecord(UserRateRecordDto rate, Set<String> affectedHomeProjectionOwnerIds, Map<String, RatingProfileDto> participantProfiles) {
+    private NormalizedRate normalizeRecord(UserRateRecordDto rate, String actorId,
+            Set<String> affectedHomeProjectionOwnerIds, Map<String, RatingProfileDto> participantProfiles) {
         if (rate == null || !validRatingSnapshot(rate.ratingSnapshot(), resolveScoreGiven(rate))
                 || (StringUtils.hasText(rate.campaignId()) && rate.ratingSnapshot() != null && !"campaign".equals(rate.ratingSnapshot().profileType()))) {
             return null;
@@ -832,6 +841,9 @@ public class UserRatesService implements com.raxim.myscoutee.domain.affinity.api
         String fromUserId = normalizeOptionalId(rate.fromUserId());
         String toUserId = normalizeOptionalId(rate.toUserId());
         String ownerUserId = resolveOwnerUserId(mode, rate.ownerUserId(), fromUserId);
+        if (!actorId.equals(ownerUserId)) {
+            return null;
+        }
         String relatedUserId = resolveActivityRelatedUserId(mode, ownerUserId, fromUserId, toUserId);
         String secondaryRelatedUserId = resolveActivitySecondaryRelatedUserId(mode, fromUserId, toUserId);
         if (!isValidNaturalKey(mode, ownerUserId, relatedUserId, secondaryRelatedUserId)) {
@@ -840,6 +852,13 @@ public class UserRatesService implements com.raxim.myscoutee.domain.affinity.api
         UserRate syncKeyRecord = userRatesRepository.findBySyncKey(syncKey).orElse(null);
         if (syncKeyRecord != null && !Objects.equals(normalizeOptionalId(syncKeyRecord.getCampaignId()), normalizeOptionalId(rate.campaignId()))) return null;
         UserRate naturalKeyRecord = findByNaturalKey(ownerUserId, mode, relatedUserId, secondaryRelatedUserId, normalizeOptionalId(rate.campaignId()));
+        if (naturalKeyRecord == null && syncKeyRecord != null && !actorId.equals(syncKeyRecord.getOwnerUserId())) {
+            // Either participant can submit their side of the same single rating.
+            boolean reversed = "single".equals(mode) && "single".equals(syncKeyRecord.getMode())
+                    && relatedUserId.equals(syncKeyRecord.getOwnerUserId())
+                    && actorId.equals(syncKeyRecord.getRelatedUserId());
+            if (!reversed) return null;
+        }
         addIfText(affectedHomeProjectionOwnerIds, syncKeyRecord == null ? null : syncKeyRecord.getOwnerUserId());
         addIfText(affectedHomeProjectionOwnerIds, naturalKeyRecord == null ? null : naturalKeyRecord.getOwnerUserId());
         addIfText(affectedHomeProjectionOwnerIds, ownerUserId);
@@ -848,10 +867,9 @@ public class UserRatesService implements com.raxim.myscoutee.domain.affinity.api
         boolean syncKeyBelongsToDifferentRecord = naturalKeyRecord != null
                 && syncKeyRecord != null
                 && !Objects.equals(naturalKeyRecord.getId(), syncKeyRecord.getId());
-        String updatedUserId = resolveUpdatedUser(rate, ownerUserId, fromUserId, toUserId);
         String createdUserId = existing != null
                 ? normalizeOptionalText(existing.getCreatedUser())
-                : resolveCreatedUser(rate, ownerUserId, fromUserId, toUserId, updatedUserId);
+                : resolveCreatedUser(rate, ownerUserId, fromUserId, toUserId, actorId);
         String nowIso = Instant.now().toString();
 
         // A Met record is shared by both viewers. Preserve the other person's
@@ -871,7 +889,7 @@ public class UserRatesService implements com.raxim.myscoutee.domain.affinity.api
                 : normalizeDate(rate.createdAtIso(), normalizeDate(rate.happenedAtIso(), normalizeDate(rate.updatedAtIso(), nowIso))));
         document.setCreatedUser(createdUserId);
         document.setUpdatedDate(normalizeDate(rate.updatedAtIso(), nowIso));
-        document.setUpdatedUser(updatedUserId);
+        document.setUpdatedUser(actorId);
         document.setOwnerUserId(ownerUserId);
         document.setOwnerLocation(resolveLocationSnapshot(participantProfiles.get(ownerUserId)));
 
@@ -1326,21 +1344,6 @@ public class UserRatesService implements com.raxim.myscoutee.domain.affinity.api
         }
         if (StringUtils.hasText(updatedUserId)) {
             return updatedUserId;
-        }
-        return fromUserId;
-    }
-
-    private String resolveUpdatedUser(UserRateRecordDto rate, String ownerUserId, String fromUserId, String toUserId) {
-        RatingSessionDto currentUser = ratingSession.resolveRatingSession(ownerUserId);
-        if (currentUser != null && StringUtils.hasText(normalizeId(currentUser.identity().userId()))) {
-            return normalizeId(currentUser.identity().userId());
-        }
-        String persistedDirection = normalizeDisplayDirection(rate.displayDirection());
-        if ("received".equals(persistedDirection)) {
-            return resolveActivityCounterpartyActor(ownerUserId, fromUserId, toUserId, fromUserId);
-        }
-        if (StringUtils.hasText(ownerUserId)) {
-            return ownerUserId;
         }
         return fromUserId;
     }

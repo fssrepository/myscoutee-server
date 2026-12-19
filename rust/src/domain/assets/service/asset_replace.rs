@@ -88,13 +88,6 @@ pub async fn replace(
     }
     check_new_asset_ids(db, new_ids).await?;
     let mut trashed = vec![];
-    for (id, row) in &current {
-        if retained.contains(id.as_str()) || text(row, "status") == "T" {
-            continue;
-        }
-        apply_status(outbox, row.clone(), owner, false).await?;
-        trashed.push(id.clone());
-    }
     for (id, patch) in patches {
         let before = current.get(id).unwrap_or(&empty);
         let saved = persist_asset(db, before, patch).await?;
@@ -104,6 +97,13 @@ pub async fn replace(
         asset_requests_changed(db, id, owner)
             .await
             .map_err(|_| STORAGE)?;
+    }
+    for (id, row) in &current {
+        if retained.contains(id.as_str()) || text(row, "status") == "T" {
+            continue;
+        }
+        apply_status(outbox, row.clone(), owner, false).await?;
+        trashed.push(id.clone());
     }
     refresh_asset_counters(db, owner)
         .await

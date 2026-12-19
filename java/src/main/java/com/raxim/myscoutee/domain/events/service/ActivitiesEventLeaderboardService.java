@@ -104,6 +104,36 @@ public class ActivitiesEventLeaderboardService {
     }
 
     public EventLeaderboardStateDto queryState(String eventId, String subEventId) {
+        return queryState(eventId, subEventId, false);
+    }
+
+    EventLeaderboardStateDto queryTournamentState(String eventId, String subEventId) {
+        return queryState(eventId, subEventId, true);
+    }
+
+    private record Roster(List<EventLeaderboardMemberDto> accepted, Map<String, StoredMemberState> states) {}
+
+    private Map<String, Map<String, StoredMemberState>> storedRosters(String owner, String stage,
+            List<SubEventGroupItemDto> groups, boolean names) {
+        Map<String, String> rooms = new LinkedHashMap<>();
+        Map<String, String> canonical = new LinkedHashMap<>();
+        for (var group : groups) {
+            String id = normalizeId(group.id());
+            rooms.put(id, randomRoomMemberOwnerId(owner, stage, id));
+            canonical.put(id, groupMemberOwnerId(owner, stage, id));
+        }
+        return activitiesMembersService.tournamentMembers(owner, rooms, canonical, names);
+    }
+
+    java.util.Optional<List<String>> stageAudience(String owner, ActivityEvent event, SubEventItem stage) {
+        var rosters = storedRosters(owner, normalizeId(stage.id()), resolveGroups(owner, event, stage), false);
+        if (rosters.isEmpty()) return java.util.Optional.empty();
+        return java.util.Optional.of(rosters.values().stream().flatMap(rows -> rows.entrySet().stream())
+                .filter(row -> MEMBER_STATUS_ACCEPTED.equals(row.getValue().status()))
+                .map(Map.Entry::getKey).distinct().toList());
+    }
+
+    private EventLeaderboardStateDto queryState(String eventId, String subEventId, boolean internal) {
         String normalizedEventId = normalizeId(eventId);
         String normalizedSubEventId = normalizeId(subEventId);
         if (!StringUtils.hasText(normalizedEventId) || !StringUtils.hasText(normalizedSubEventId)) {
@@ -122,14 +152,32 @@ public class ActivitiesEventLeaderboardService {
         String leaderboardType = normalizeLeaderboardType(subEvent.tournamentLeaderboardType());
 
         List<SubEventGroupItemDto> resolvedGroups = resolveGroups(normalizedEventId, event, subEvent);
+        Map<String, Roster> rosters = new LinkedHashMap<>();
+        var stored = internal ? storedRosters(normalizedEventId, normalizedSubEventId, resolvedGroups, true) : null;
+        if (internal && stored.isEmpty()) {
+            return new EventLeaderboardStateDto(normalizedEventId, normalizedSubEventId, safeText(subEvent.name()), leaderboardType, List.of());
+        }
+        for (var group : resolvedGroups) {
+            String id = normalizeId(group.id());
+            if (internal) {
+                var states = stored.getOrDefault(id, Map.of());
+                var accepted = states.entrySet().stream()
+                        .filter(row -> MEMBER_STATUS_ACCEPTED.equals(row.getValue().status()))
+                        .map(row -> new EventLeaderboardMemberDto(row.getKey(), row.getValue().name())).toList();
+                rosters.put(id, new Roster(accepted, states));
+            } else {
+                rosters.put(id, new Roster(resolveMembers(normalizedEventId, normalizedSubEventId, id),
+                        resolveGroupMemberStates(normalizedEventId, normalizedSubEventId, id)));
+            }
+        }
         List<GeneratorModels.ScoreGeneratorGroup> generatorGroups = resolvedGroups.stream()
-                .map(group -> toGeneratorGroup(normalizedEventId, normalizedSubEventId, leaderboardType, subEvent, group, entries))
+                .map(group -> toGeneratorGroup(rosters.get(normalizeId(group.id())), leaderboardType, subEvent, group, entries))
                 .toList();
         Map<String, GeneratorModels.ScoreGeneratorResult> resultsByGroupId = scoreGenerator.generate(generatorGroups).stream()
                 .collect(LinkedHashMap::new, (map, item) -> map.put(item.groupId(), item), Map::putAll);
 
         List<EventLeaderboardGroupDto> groups = resolvedGroups.stream()
-                .map(group -> toGroupDto(normalizedEventId, normalizedSubEventId, leaderboardType, subEvent, group, entries, resultsByGroupId.get(normalizeId(group.id()))))
+                .map(group -> toGroupDto(rosters.get(normalizeId(group.id())), internal, subEvent, group, entries, resultsByGroupId.get(normalizeId(group.id()))))
                 .toList();
 
         return new EventLeaderboardStateDto(
@@ -596,16 +644,12 @@ public class ActivitiesEventLeaderboardService {
     }
 
     private EventLeaderboardGroupDto toGroupDto(
-            String eventId,
-            String subEventId,
-            String leaderboardType,
-            SubEventItem subEvent,
-            SubEventGroupItemDto group,
-            List<EventLeaderboardEntry> entries,
-        GeneratorModels.ScoreGeneratorResult result) {
+            Roster roster, boolean internal, SubEventItem subEvent, SubEventGroupItemDto group,
+            List<EventLeaderboardEntry> entries, GeneratorModels.ScoreGeneratorResult result) {
         String groupId = normalizeId(group.id());
-        List<EventLeaderboardMemberDto> members = resolveLeaderboardMembers(eventId, subEventId, group, entries);
-        Map<String, StoredMemberState> memberStatesById = resolveGroupMemberStates(eventId, subEventId, groupId);
+        List<EventLeaderboardMemberDto> members = internal ? roster.accepted()
+                : resolveLeaderboardMembers(roster.accepted(), group, entries);
+        Map<String, StoredMemberState> memberStatesById = roster.states();
         Map<String, String> memberStatusesById = new LinkedHashMap<>();
         memberStatesById.forEach((memberId, state) -> memberStatusesById.put(memberId, state.status()));
         Map<String, String> memberNameById = members.stream()
@@ -689,6 +733,7 @@ public class ActivitiesEventLeaderboardService {
                 members.size(),
                 Math.max(0, subEvent.tournamentAdvancePerGroup() == null ? 0 : subEvent.tournamentAdvancePerGroup()),
                 result == null ? List.of() : result.advancingMemberIds().stream()
+                        .filter(memberId -> !internal || persistedMemberIds.contains(memberId))
                         .filter(memberId -> PARTICIPANT_STATE_ACTIVE.equals(
                                 participantState(memberStatusesById.get(memberId), memberId, groupId)))
                         .toList(),
@@ -897,14 +942,10 @@ public class ActivitiesEventLeaderboardService {
     }
 
     private GeneratorModels.ScoreGeneratorGroup toGeneratorGroup(
-            String eventId,
-            String subEventId,
-            String leaderboardType,
-            SubEventItem subEvent,
-            SubEventGroupItemDto group,
-        List<EventLeaderboardEntry> entries) {
+            Roster roster, String leaderboardType, SubEventItem subEvent, SubEventGroupItemDto group,
+            List<EventLeaderboardEntry> entries) {
         String groupId = normalizeId(group.id());
-        List<GeneratorModels.LeaderboardMember> members = resolveRankingMembers(eventId, subEventId, group).stream()
+        List<GeneratorModels.LeaderboardMember> members = resolveRankingMembers(roster.accepted(), group).stream()
                 .map(member -> new GeneratorModels.LeaderboardMember(member.memberId(), member.memberName()))
                 .toList();
         List<GeneratorModels.ScoreLeaderboardEntry> scoreEntries = entries.stream()
@@ -935,12 +976,10 @@ public class ActivitiesEventLeaderboardService {
     }
 
     private List<EventLeaderboardMemberDto> resolveRankingMembers(
-            String eventId,
-            String subEventId,
-            SubEventGroupItemDto group) {
-        String groupId = normalizeId(group == null ? null : group.id());
+            List<EventLeaderboardMemberDto> accepted, SubEventGroupItemDto group) {
+        String groupId = normalizeId(group.id());
         Map<String, EventLeaderboardMemberDto> membersById = new LinkedHashMap<>();
-        for (EventLeaderboardMemberDto member : resolveMembers(eventId, subEventId, groupId)) {
+        for (EventLeaderboardMemberDto member : accepted) {
             membersById.put(member.memberId(), member);
         }
         int intendedMemberCount = Math.max(2, safeCount(group == null ? null : group.capacityMax()));
@@ -972,12 +1011,8 @@ public class ActivitiesEventLeaderboardService {
     }
 
     private List<EventLeaderboardMemberDto> resolveLeaderboardMembers(
-            String eventId,
-            String subEventId,
-            SubEventGroupItemDto group,
-            List<EventLeaderboardEntry> entries) {
-        String groupId = normalizeId(group == null ? null : group.id());
-        List<EventLeaderboardMemberDto> persistedMembers = resolveMembers(eventId, subEventId, groupId);
+            List<EventLeaderboardMemberDto> persistedMembers, SubEventGroupItemDto group, List<EventLeaderboardEntry> entries) {
+        String groupId = normalizeId(group.id());
         Map<String, EventLeaderboardMemberDto> membersById = new LinkedHashMap<>();
         for (EventLeaderboardMemberDto member : persistedMembers) {
             membersById.put(member.memberId(), member);

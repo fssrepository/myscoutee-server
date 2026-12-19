@@ -58,7 +58,7 @@ class AffinityRecomputeWorkerServiceTest {
         worker.runDueTasks();
         worker.runDueTasks();
 
-        verify(taskService, org.mockito.Mockito.never()).findPendingDueTasks(any(), org.mockito.ArgumentMatchers.anyInt());
+        verify(taskService, org.mockito.Mockito.never()).findDueTasks(any(), org.mockito.ArgumentMatchers.anyInt());
         org.mockito.Mockito.verifyNoInteractions(affinityMaintenanceService);
     }
 
@@ -74,7 +74,7 @@ class AffinityRecomputeWorkerServiceTest {
 
         Instant now = Instant.parse("2026-05-09T10:00:00Z");
         AffinityRecomputeTask task = task("task-id", "USER:u1", "USER", "u1", now);
-        when(taskService.findPendingDueTasks(now, 10)).thenReturn(List.of(task));
+        when(taskService.findDueTasks(now, 10)).thenReturn(List.of(task));
         when(mongoTemplate.findAndModify(any(), any(), any(), eq(AffinityRecomputeTask.class))).thenReturn(task);
         when(modelStatusPropagationService.applyForUser("u1"))
                 .thenReturn(ModelStatusPropagationService.ModelStatusPropagationOutcome.empty());
@@ -125,7 +125,7 @@ class AffinityRecomputeWorkerServiceTest {
         Instant now = Instant.parse("2026-05-09T10:00:00Z");
         AffinityRecomputeTask first = task("task-event-1", "EVENT:event-1", "EVENT", "event-1", now);
         AffinityRecomputeTask second = task("task-event-2", "EVENT:event-2", "EVENT", "event-2", now);
-        when(taskService.findPendingDueTasks(now, 10)).thenReturn(List.of(first, second));
+        when(taskService.findDueTasks(now, 10)).thenReturn(List.of(first, second));
         when(mongoTemplate.findAndModify(any(), any(), any(), eq(AffinityRecomputeTask.class)))
                 .thenReturn(first)
                 .thenReturn(second);
@@ -163,7 +163,7 @@ class AffinityRecomputeWorkerServiceTest {
 
         Instant now = Instant.parse("2026-05-09T10:00:00Z");
         AffinityRecomputeTask task = task("task-event-1", "EVENT:event-1", "EVENT", "event-1", now);
-        when(taskService.findPendingDueTasks(now, 10)).thenReturn(List.of(task));
+        when(taskService.findDueTasks(now, 10)).thenReturn(List.of(task));
         when(mongoTemplate.findAndModify(any(), any(), any(), eq(AffinityRecomputeTask.class))).thenReturn(task);
         when(affinityMaintenanceService.refreshEventAffinitiesForSourceIds(List.of("event-1")))
                 .thenReturn(new AffinityMaintenanceService.RecomputeOutcome(List.of(), List.of("event-1")));
@@ -191,16 +191,47 @@ class AffinityRecomputeWorkerServiceTest {
         assertThat(task.getStatus()).isEqualTo(AffinityRecomputeTaskService.STATUS_DONE);
     }
 
+    @Test
+    void olderAttemptCannotFinishOrFailTheNewLease() {
+        var tasks = mock(AffinityRecomputeTaskService.class);
+        var maintenance = mock(AffinityMaintenanceService.class);
+        var mongo = mock(MongoTemplate.class);
+        var worker = new AffinityRecomputeWorkerService(tasks, maintenance, mock(ModelStatusPropagationService.class),
+                new AffinityRecomputeProperties(), mongo, new AffinityRecomputeMetricsService());
+        Instant now = Instant.parse("2026-05-09T10:00:00Z");
+        var first = task("id", "EVENT:one", "EVENT", "one", now);
+        var current = task("id", "EVENT:one", "EVENT", "one", now.plusSeconds(61));
+        current.setAttemptCount(2);
+        current.setPendingCounterTracked(true);
+        when(tasks.findDueTasks(eq(now), org.mockito.ArgumentMatchers.anyInt())).thenReturn(List.of(first));
+        when(mongo.findAndModify(any(), any(), any(), eq(AffinityRecomputeTask.class))).thenReturn(first);
+        when(tasks.findByTaskKey("EVENT:one")).thenReturn(Optional.of(current));
+        when(maintenance.refreshEventAffinitiesForSourceIds(List.of("one")))
+                .thenReturn(AffinityMaintenanceService.RecomputeOutcome.empty())
+                .thenThrow(new IllegalStateException("interrupted"));
+
+        worker.processDueTasks(now);
+        worker.processDueTasks(now);
+
+        verify(tasks, times(2)).findByTaskKey("EVENT:one");
+        verify(tasks, org.mockito.Mockito.never()).save(any());
+        verify(tasks, org.mockito.Mockito.never()).recordPendingWorkCompleted();
+        assertThat(current.getStatus()).isEqualTo("running");
+        assertThat(current.getPendingCounterTracked()).isTrue();
+    }
+
     private AffinityRecomputeTask task(String id, String taskKey, String targetType, String targetId, Instant now) {
         AffinityRecomputeTask task = new AffinityRecomputeTask();
         task.setId(id);
         task.setTaskKey(taskKey);
         task.setTargetType(targetType);
         task.setTargetId(targetId);
-        task.setStatus(AffinityRecomputeTaskService.STATUS_PENDING);
+        task.setStatus(AffinityRecomputeTaskService.STATUS_RUNNING);
+        task.setWorkerId("worker-a");
+        task.setLeaseUntilIso(now.plusSeconds(60).toString());
         task.setAvailableAtIso(now.toString());
         task.setReasons(List.of(AffinityRecomputeTaskService.REASON_USER_CHANGED));
-        task.setAttemptCount(0);
+        task.setAttemptCount(1);
         return task;
     }
 }

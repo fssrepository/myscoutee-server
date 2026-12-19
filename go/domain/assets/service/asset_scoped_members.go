@@ -84,20 +84,22 @@ func replaceScopedRequests(current bson.M, event, stage string, members []bson.M
 		byUser[uid] = append(byUser[uid], i)
 	}
 	active := map[string]int{}
-	var booking bson.M
+	var window bson.M
 	rows := assetRequests(current)
 	for _, req := range rows {
-		if root, sub := bookingScope(req); root == event && sub == stage {
-			if booking == nil {
-				booking, _ = req["booking"].(bson.M)
+		if root, sub := bookingScope(req); root == event && sub == stage && !deletedRequest(req) {
+			if window == nil {
+				window, _ = req["booking"].(bson.M)
 			}
-			if !deletedRequest(req) {
-				active[text(req, "userId")]++
-			}
+			active[text(req, "userId")]++
 		}
 	}
-	if booking == nil {
-		booking = bson.M{"eventId": event, "subEventId": stage, "slotKey": stage, "quantity": 1, "acceptedPolicyIds": bson.A{}}
+	// A new member shares the booking window, never another person's payment or consent.
+	booking := bson.M{"eventId": event, "subEventId": stage, "slotKey": stage, "quantity": 1, "acceptedPolicyIds": bson.A{}}
+	for _, key := range []string{"eventTitle", "subEventTitle", "slotKey", "slotLabel", "timeframe", "startAtIso", "endAtIso"} {
+		if value, ok := window[key]; ok {
+			booking[key] = value
+		}
 	}
 	retained := make([]bool, len(members))
 	result := make([]bson.M, 0, len(rows))
@@ -112,7 +114,7 @@ func replaceScopedRequests(current bson.M, event, stage string, members []bson.M
 		if ok && text(members[i], "userId") != uid {
 			return nil, 409
 		}
-		if !ok && active[uid] == 1 && len(byUser[uid]) == 1 {
+		if !ok && active[uid] == 1 && len(byUser[uid]) == 1 && !deletedRequest(prev) {
 			i, ok = byUser[uid][0], true
 		}
 		if ok {
@@ -121,7 +123,7 @@ func replaceScopedRequests(current bson.M, event, stage string, members []bson.M
 		next := prev
 		// Keep manual rows and the successor's own booking after a take-over.
 		if !deletedRequest(prev) && text(prev, "requestKind") != "manual" && uid != owner {
-			if !ok || text(members[i], "status") == "deleted" {
+			if !ok || removedAssetMember(members[i]) {
 				next = maps.Clone(prev)
 				next["status"] = "D"
 			} else {
@@ -132,7 +134,7 @@ func replaceScopedRequests(current bson.M, event, stage string, members []bson.M
 	}
 	for i, m := range members {
 		uid := text(m, "userId")
-		if uid != "" && uid != owner && !retained[i] && text(m, "status") != "deleted" {
+		if uid != "" && uid != owner && !retained[i] && !removedAssetMember(m) {
 			result = append(result, scopedRequest(m, nil, profiles[uid], booking, now))
 		}
 	}

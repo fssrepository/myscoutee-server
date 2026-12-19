@@ -147,9 +147,12 @@ pub async fn member_action(
         return Ok(Some((result, "")));
     }
     let manager = manager(db, id, event, sub).await.map_err(|_| STORAGE)?;
+    let mut payment_request_id = String::new();
+    let pending = asset.get_document("pendingAssignmentPayment").ok();
     let mut pair = None;
     let mut leaving_manager = false;
     let mut remaining = false;
+    let mut deferred = None;
     match action.as_str() {
         "join" => {
             let Some(req) = normalized_requests(q.request.iter())?.into_iter().next() else {
@@ -188,6 +191,10 @@ pub async fn member_action(
                         change_assignment_amount(r, &prior);
                     }
                 }
+                // A successor settles this payment when the assignment changes hands.
+                if remaining {
+                    deferred = Some(request_id(&prior));
+                }
             }
         }
         "take-over" => {
@@ -201,10 +208,10 @@ pub async fn member_action(
             {
                 return Ok(None);
             }
-            if actor == manager {
+            if actor == manager && pending.is_none() {
                 return Ok(Some((result, "")));
             }
-            if manager != from {
+            if manager != actor && manager != from {
                 return Ok(None);
             }
             let Some(old) = rows
@@ -232,6 +239,7 @@ pub async fn member_action(
             )
             .await
             .map_err(payment_status)?;
+            payment_request_id = request_id(&rows[i]);
             replacement_request(&mut rows[i], session, policies);
         }
         _ => return Ok(None),
@@ -268,27 +276,72 @@ pub async fn member_action(
             return Ok(None);
         }
     }
-    let changes = request_payments(db, &asset, &patch).await?;
+    use super::asset_lifecycle_work::update_asset_snapshot;
+    let changes = request_payments(db, &asset, &patch, deferred).await?;
+    let fresh = pending.is_none();
+    let asset = if let Some(pair) = &pair {
+        let intent = doc! {"eventId":event,"subEventId":sub,"requestId":payment_request_id,"predecessor":&pair.predecessor,"successor":&pair.successor};
+        if let Some(stored) = pending {
+            if intent.iter().any(|(k, v)| stored.get(k) != Some(v)) {
+                return Err(StatusCode::CONFLICT);
+            }
+            asset
+        } else {
+            persist_asset(db, &asset, doc! {"pendingAssignmentPayment":intent}).await?
+        }
+    } else {
+        if takeover && pending.is_some() {
+            return Err(StatusCode::CONFLICT);
+        }
+        asset
+    };
     if takeover
+        && manager != actor
         && !transfer_scoped_asset_manager(db, event, sub, id, &manager, actor)
             .await
             .map_err(|_| STORAGE)?
     {
+        if fresh
+            && pair.is_some()
+            && crate::domain::events::service::scoped_asset_members::manager(db, id, event, sub)
+                .await
+                .map_err(|_| STORAGE)?
+                != actor
+        {
+            update_asset_snapshot(db, &asset, doc! {}, &["pendingAssignmentPayment"])
+                .await
+                .map_err(|_| STORAGE)?;
+        }
         return Ok(None);
     }
     let save = async {
-        let saved = persist_asset(db, &asset, patch).await?;
+        let changes = if pair.is_some() {
+            changes
+                .apply(db, text(&asset, "title"), outbox.demo)
+                .await
+                .map_err(payment_status)?;
+            None
+        } else {
+            Some(changes)
+        };
+        let mut saved = persist_asset(db, &asset, patch).await?;
         sync_asset_request_projection(db, &asset, &saved)
             .await
             .map_err(|_| STORAGE)?;
-        changes
-            .apply(db, text(&saved, "title"))
-            .await
-            .map_err(payment_status)?;
+        if let Some(changes) = changes {
+            changes
+                .apply(db, text(&saved, "title"), outbox.demo)
+                .await
+                .map_err(payment_status)?;
+        }
         if let Some(pair) = &pair {
             pair.complete(db, outbox.demo, actor, event, sub)
                 .await
                 .map_err(payment_status)?;
+            saved = update_asset_snapshot(db, &saved, doc! {}, &["pendingAssignmentPayment"])
+                .await
+                .map_err(|_| STORAGE)?
+                .ok_or(StatusCode::CONFLICT)?;
         }
         Ok::<_, StatusCode>(saved)
     }
@@ -297,7 +350,7 @@ pub async fn member_action(
         Ok(saved) => saved,
         Err(status) => {
             // Do not reverse ownership after an indeterminate provider or database reply.
-            if takeover && !status.is_server_error() {
+            if takeover && pair.is_none() && !status.is_server_error() {
                 transfer_scoped_asset_manager(db, event, sub, id, actor, &manager)
                     .await
                     .map_err(|_| STORAGE)?;
@@ -312,7 +365,7 @@ pub async fn member_action(
             &saved,
             event,
             sub,
-            &manager,
+            input_text(&q.previous_manager_user_id),
             actor,
             pair.as_ref()
                 .map(|p| p.predecessor.as_str())

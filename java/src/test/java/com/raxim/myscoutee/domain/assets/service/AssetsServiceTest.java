@@ -64,6 +64,7 @@ import com.raxim.myscoutee.domain.assets.dto.AssetsDtos.AssetExplorePageDto;
 import com.raxim.myscoutee.domain.assets.dto.AssetsDtos.AssetMakeManagerRequestDto;
 import com.raxim.myscoutee.domain.assets.dto.AssetsDtos.AssetMemberStatusChangeRequestDto;
 import com.raxim.myscoutee.domain.assets.dto.AssetsDtos.AssetReplaceRequestDto;
+import com.raxim.myscoutee.domain.assets.dto.AssetsDtos.AssetRequestsSaveRequestDto;
 import com.raxim.myscoutee.domain.assets.dto.AssetsDtos.AssetTicketValidationRequestDto;
 import com.raxim.myscoutee.domain.assets.dto.AssetsDtos.AssetTicketSyncKnownItemDto;
 import com.raxim.myscoutee.domain.assets.dto.AssetsDtos.AssetTicketSyncRequestDto;
@@ -654,6 +655,35 @@ class AssetsServiceTest {
     }
 
     @Test
+    void calendarAndStatisticsUseTheAuthenticatedAccountAndIgnoreTheRequestedOwner() {
+        var access = mock(AccessControlService.class);
+        when(access.requiresAuthenticatedActor()).thenReturn(true);
+        when(access.resolveActorUserId(any())).thenCallRealMethod();
+        var rows = mock(com.raxim.myscoutee.domain.assets.repository.AssetAvailabilityRepository.class);
+        var profiles = mock(com.raxim.myscoutee.domain.accounts.api.AssetProfiles.class);
+        var service = new AssetAvailabilityService(rows,
+                new com.raxim.myscoutee.domain.assets.mapper.AssetAvailabilityMapper(), profiles, null, null);
+        service.setAccess(access);
+        var actor = mock(com.raxim.myscoutee.domain.accounts.api.AuthenticatedActor.class);
+        when(actor.getUserId()).thenReturn("profile");
+        when(actor.getProfileIdentity()).thenReturn(
+                new com.raxim.myscoutee.domain.accounts.dto.ProfileIdentityDto("profile", "account", "workspace"));
+        var previous = SecurityContextHolder.getContext();
+        var context = SecurityContextHolder.createEmptyContext();
+        context.setAuthentication(new org.springframework.security.authentication.UsernamePasswordAuthenticationToken(
+                actor, null, List.of()));
+        try {
+            SecurityContextHolder.setContext(context);
+            service.loadOccupancyByAssetId("other", "asset", null, null, null, null, null, 0, 10, null);
+            service.loadStatByAssetId("other", "asset", null, null, null, null, 0, 10, null);
+            verify(rows, times(2)).findRequestsByOwnerAsset("account", "asset");
+            verifyNoInteractions(profiles);
+        } finally {
+            SecurityContextHolder.setContext(previous);
+        }
+    }
+
+    @Test
     void ticketReadsKeepAuthenticatedAccountOwnershipForDelegatedStringIdentity() {
         var tickets = mock(EventParticipationTicketService.class);
         var access = mock(AccessControlService.class);
@@ -1145,13 +1175,15 @@ class AssetsServiceTest {
                 "event-1", "subevent-1", "asset-1", "u2", "u2"))
                 .thenReturn(true);
 
+        PaymentService payments = mock(PaymentService.class);
+        when(payments.matchesAssetBooking("manager-payment", "u2", "asset-1")).thenReturn(true);
         AssetsService service = AssetTestSupport.wire(new AssetsService(
                 assetsRepository,
                 new com.raxim.myscoutee.domain.accounts.service.ProfileDirectoryService(mock(UsersRepository.class), null),
                 mock(FriendshipFacts.class),
                 new com.raxim.myscoutee.domain.events.service.MemberDirectoryService(mock(ActivityMembersRepository.class), null),
                 mock(EventParticipationTicketService.class),
-                mock(PaymentService.class),
+                payments,
                 mock(MongoTemplate.class),
                 mock(AbsoluteAffinityService.class),
                 mock(AffinityRecomputeTaskService.class),
@@ -1167,6 +1199,7 @@ class AssetsServiceTest {
 
         assertThat(left.status()).isEqualTo("deleted");
         assertThat(left.resourceAssignmentRemoved()).isTrue();
+        verify(payments).cancelAssetBooking(eq("manager-payment"), any(), any());
         assertThat(assetState.get().getAssetId()).isEqualTo("asset-1");
         assertThat(assetState.get().getRequests())
                 .singleElement()
@@ -1311,6 +1344,16 @@ class AssetsServiceTest {
         assertThat(service.applyMemberStatusChange(takeover)).isNull();
         verifyNoInteractions(paymentService);
         when(access.resolveActorUserId(any())).thenReturn("u3");
+        MongoTemplate mongo = (MongoTemplate) org.springframework.test.util.ReflectionTestUtils.getField(service, "mongoTemplate");
+        when(mongo.updateFirst(any(), any(), eq(Asset.class))).thenReturn(UpdateResult.acknowledged(1, 1L, null));
+        var interrupted = new com.raxim.myscoutee.domain.payments.api.AssetPayments.OutcomeUnknown(null);
+        org.mockito.Mockito.doThrow(interrupted).doNothing().when(paymentService)
+                .completeAssetPaymentReplacement(replacement, "u3", "event-1", "subevent-1");
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> service.applyMemberStatusChange(takeover))
+                .isSameAs(interrupted);
+        assertThat(assetState.get().getPendingAssignmentPayment()).containsEntry("successor", "new-payment");
+        verifyNoInteractions(notificationOutboxService);
+        when(activitiesResourcesService.scopedAssetManagerUserId("event-1", "subevent-1", "asset-1")).thenReturn("u3");
         var takenOver = service.applyMemberStatusChange(takeover);
 
         assertThat(takenOver.status()).isEqualTo("accepted");
@@ -1327,7 +1370,7 @@ class AssetsServiceTest {
                     assertThat(request.booking().paymentSessionId()).isEqualTo("successor-payment");
                     assertThat(request.booking().acceptedPolicyIds()).containsExactly("policy-1");
                 });
-        verify(paymentService).completeAssetPaymentReplacement(
+        verify(paymentService, times(2)).completeAssetPaymentReplacement(
                 replacement, "u3", "event-1", "subevent-1");
         verify(activitiesResourcesService).transferScopedAssetManager(
                 "event-1", "subevent-1", "asset-1", "u2", "u3");
@@ -1530,6 +1573,94 @@ class AssetsServiceTest {
                 .containsOnly("D");
         verify(userActivityCountersService).refreshAssetCountersForUser("global-owner");
         verify(assetsRepository, never()).findByOwnerUserIdAndAssetId(anyString(), anyString());
+    }
+
+    @Test
+    void removalWithoutBookingScopeRetiresTheRequestAndItsProjection() {
+        AssetsRepository assets = mock(AssetsRepository.class);
+        MongoTemplate mongo = mock(MongoTemplate.class);
+        Asset current = asset();
+        current.setRequests(List.of(scopedBorrowRequest("one", "u2", "accepted", 300d, null, "payment")));
+        when(assets.findByAssetId("asset-1")).thenReturn(Optional.of(current));
+        AssetsService service = assetReadService(assets, mock(UsersRepository.class),
+                mock(FriendshipFacts.class), mongo, mock(AccessControlService.class));
+
+        service.syncRequestsFromMembers("asset-1", List.of(
+                member("asset-1", "u2", "Member", "removed"),
+                member("asset-1", "u3", "Member", "removed")));
+
+        ArgumentCaptor<AssetRequest> projection = ArgumentCaptor.forClass(AssetRequest.class);
+        verify(mongo).save(projection.capture());
+        assertThat(projection.getValue().status()).isEqualTo("D");
+        assertThat(projection.getValue().booking().paymentSessionId()).isEqualTo("payment");
+    }
+
+    private ActivityMemberEntryDto scopedMember(String id, String user, String status) {
+        return new ActivityMemberEntryDto(id, user, user, "NA", "man", "", "", "Member", status,
+                null, "borrow", "u1", true, null, null, "", null, null, List.of(), null, null, null, null, null);
+    }
+
+    @Test
+    void newScopedMembersOnlyInheritTheSharedBookingWindow() {
+        AssetsRepository assets = mock(AssetsRepository.class);
+        Asset current = asset();
+        current.setRequests(List.of(
+                scopedBorrowRequest("one", "u2", "accepted", 300d, 500d, "pay1"),
+                scopedBorrowRequest("two", "u2", "accepted", 450d, null, "pay2"),
+                scopedBorrowRequest("three", "u3", "accepted", 90d, null, "pay3")));
+        when(assets.findByAssetId("asset-1")).thenReturn(Optional.of(current));
+        AssetsService service = assetReadService(assets, mock(UsersRepository.class),
+                mock(FriendshipFacts.class), mock(MongoTemplate.class), mock(AccessControlService.class));
+
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> service.syncScopedRequestsFromMemberEntries(
+                "asset-1", "event-1", "subevent-1", List.of(scopedMember("two", "u4", "accepted")), "u1"))
+                .isInstanceOf(org.springframework.web.server.ResponseStatusException.class);
+        verify(assets, never()).save(any(Asset.class));
+
+        service.syncScopedRequestsFromMemberEntries("asset-1", "event-1", "subevent-1", List.of(
+                scopedMember("two", "u2", "accepted"), scopedMember("one", "u2", "accepted"),
+                scopedMember(null, "u3", "accepted"), scopedMember(null, "u4", "pending"),
+                scopedMember(null, "u5", "pending")), "u1");
+
+        var saved = ArgumentCaptor.forClass(Asset.class);
+        verify(assets).save(saved.capture());
+        var requests = saved.getValue().getRequests();
+        assertThat(requests).filteredOn(r -> "accepted".equals(r.status()))
+                .extracting(AssetRequestRecord::id, r -> r.booking().paymentSessionId())
+                .containsExactlyInAnyOrder(tuple("one", "pay1"), tuple("two", "pay2"), tuple("three", "pay3"));
+        assertThat(requests).filteredOn(r -> "pending".equals(r.status())).hasSize(2).allSatisfy(r -> {
+            var booking = r.booking();
+            assertThat(booking.startAtIso()).isEqualTo("2026-09-09T02:24:00Z");
+            assertThat(booking.paymentSessionId()).isNull();
+            assertThat(booking.acceptedPolicyIds()).isEmpty();
+            assertThat(booking.totalAmount()).isNull();
+            assertThat(booking.previousTotalAmount()).isNull();
+            assertThat(booking.inventoryApplied()).isNotEqualTo(true);
+        });
+    }
+
+    @Test
+    void scopedRemovalNotifiesOnceAcrossRepeatedSaves() {
+        AssetsRepository assets = mock(AssetsRepository.class);
+        NotificationOutboxService outbox = mock(NotificationOutboxService.class);
+        Asset current = asset();
+        current.setRequests(List.of(scopedBorrowRequest("one", "u2", "accepted", null, null, null)));
+        when(assets.findByAssetId("asset-1")).thenReturn(Optional.of(current));
+        UsersRepository users = mock(UsersRepository.class);
+        when(users.findByUserId("u2")).thenReturn(Optional.of(user("u2", "Member", "M")));
+        AssetsService service = assetReadService(assets, users,
+                mock(FriendshipFacts.class), mock(MongoTemplate.class), mock(AccessControlService.class), outbox);
+
+        service.syncScopedRequestsFromMemberEntries("asset-1", "event-1", "subevent-1", List.of(), "u1");
+        var saved = ArgumentCaptor.forClass(Asset.class);
+        verify(assets).save(saved.capture());
+        assertThat(saved.getValue().getRequests()).extracting(AssetRequestRecord::status).containsExactly("D");
+        when(assets.findByAssetId("asset-1")).thenReturn(Optional.of(saved.getValue()));
+        service.syncScopedRequestsFromMemberEntries("asset-1", "event-1", "subevent-1", List.of(), "u1");
+        var notice = ArgumentCaptor.forClass(NotificationIntent.class);
+        verify(outbox).enqueue(notice.capture());
+        assertThat(notice.getValue().type()).isEqualTo("asset-member-removed");
+        assertThat(notice.getValue().recipientUserIds()).containsExactly("u2");
     }
 
     @Test
@@ -2000,6 +2131,8 @@ class AssetsServiceTest {
         AssetDto card = service.makeManager(new AssetMakeManagerRequestDto("u1", "asset-1", "u2"));
 
         assertThat(card).isNull();
+        verify(activityMembersRepository, never()).save(any(ActivityMember.class));
+        verify(mongoTemplate, never()).updateFirst(any(), any(), eq(ActivityMember.class));
         verify(affinityRecomputeTaskService, never()).enqueueAssetChanged(any(), any());
         verify(notificationOutboxService, never()).enqueue(any(NotificationIntent.class));
     }
@@ -2022,6 +2155,8 @@ class AssetsServiceTest {
         targetManager.setId("target-manager");
         ActivityMember actorManager = member("asset-1", "u3", "Manager", "accepted");
         targetManager.setManagerGrantedByUserId("u3");
+        when(mongoTemplate.remove(any(Query.class), eq(ActivityMember.class)))
+                .thenReturn(com.mongodb.client.result.DeleteResult.acknowledged(1));
         actorManager.setManagerGrantedByUserId("u1");
 
         when(assetsRepository.findByAssetId("asset-1")).thenReturn(Optional.of(asset));
@@ -2059,7 +2194,10 @@ class AssetsServiceTest {
 
         assertThat(card).isNotNull();
         assertThat(card.requests().getFirst().note()).isEqualTo("Borrow request approved by the owner.");
-        verify(activityMembersRepository).deleteById("target-manager");
+        var deletion = ArgumentCaptor.forClass(Query.class);
+        verify(mongoTemplate).remove(deletion.capture(), eq(ActivityMember.class));
+        assertThat(deletion.getValue().getQueryObject()).containsEntry("_id", "target-manager")
+                .containsEntry("managerGrantedByUserId", "u3").containsEntry("role", "Manager");
         verify(affinityRecomputeTaskService).enqueueAssetChanged("asset-1", "u3");
         ArgumentCaptor<NotificationIntent> notification = ArgumentCaptor.forClass(NotificationIntent.class);
         verify(notificationOutboxService).enqueue(notification.capture());
@@ -2193,6 +2331,8 @@ class AssetsServiceTest {
         Users manager = user("u3", "Manager Three", "M3");
         ActivityMember ownerManager = member("asset-1", "u1", "Manager", "accepted");
         ownerManager.setId("owner-manager");
+        when(mongoTemplate.remove(any(Query.class), eq(ActivityMember.class)))
+                .thenReturn(com.mongodb.client.result.DeleteResult.acknowledged(1));
         ActivityMember managerMember = member("asset-1", "u3", "Manager", "accepted");
 
         when(assetsRepository.findByOwnerUserIdAndAssetId("u1", "asset-1")).thenReturn(Optional.of(asset));
@@ -2233,7 +2373,7 @@ class AssetsServiceTest {
         assertThat(card.requests()).extracting(AssetMemberRequestDto::userId).doesNotContain("u1");
         assertThat(card.menuActions()).doesNotContain("edit", "delete", "takeOver");
         verify(mongoTemplate, org.mockito.Mockito.times(2)).updateFirst(any(), any(), eq(Asset.class));
-        verify(activityMembersRepository).deleteById("owner-manager");
+        verify(mongoTemplate).remove(any(Query.class), eq(ActivityMember.class));
         verify(affinityRecomputeTaskService).enqueueAssetChanged("asset-1", "u1");
         verify(chatAttachmentLifecycleService).project(new com.raxim.myscoutee.domain.chat.api.AttachmentLifecycle.Projection("asset", "asset-1", 0, false, "owner-left"));
         verify(userActivityCountersService).refreshAssetCountersForUser("u1");
@@ -2260,6 +2400,8 @@ class AssetsServiceTest {
         @SuppressWarnings("unchecked")
         ObjectProvider<com.raxim.myscoutee.domain.events.api.ResourceAssignments> activitiesResourcesServiceProvider = mock(ObjectProvider.class);
         MongoTemplate mongoTemplate = mock(MongoTemplate.class);
+        when(mongoTemplate.remove(any(Query.class), eq(ActivityMember.class)))
+                .thenReturn(com.mongodb.client.result.DeleteResult.acknowledged(1));
         AccessControlService accessControlService = mock(AccessControlService.class);
         Asset asset = assetWithEventRequest();
         ActivityMember ownerManager = member("asset-1", "u1", "Manager", "accepted");
@@ -2321,6 +2463,8 @@ class AssetsServiceTest {
         @SuppressWarnings("unchecked")
         ObjectProvider<com.raxim.myscoutee.domain.events.api.ResourceAssignments> activitiesResourcesServiceProvider = mock(ObjectProvider.class);
         MongoTemplate mongoTemplate = mock(MongoTemplate.class);
+        when(mongoTemplate.remove(any(Query.class), eq(ActivityMember.class)))
+                .thenReturn(com.mongodb.client.result.DeleteResult.acknowledged(1));
         AccessControlService accessControlService = mock(AccessControlService.class);
         Asset asset = asset();
         asset.setRequests(List.of());
@@ -2807,7 +2951,7 @@ class AssetsServiceTest {
         AccessControlService accessControlService = mock(AccessControlService.class);
         Users owner = user("u1", "Owner One", "OO");
 
-        when(assetsRepository.findByOwnerUserIdAndAssetId("u1", "asset-1")).thenReturn(Optional.empty());
+        when(assetsRepository.findByAssetId("asset-1")).thenReturn(Optional.empty());
         when(accessControlService.canCurrentActorCreateAsset("u1", "asset-1")).thenReturn(true);
         when(usersRepository.findByUserId("u1")).thenReturn(Optional.of(owner));
         when(absoluteAffinityService.resolveAssetAffinity(any(), eq(owner))).thenReturn(42d);
@@ -2834,7 +2978,28 @@ class AssetsServiceTest {
 
         verify(accessControlService).canCurrentActorCreateAsset("u1", "asset-1");
         verify(accessControlService, never()).canCurrentActorEditAsset(any(), any());
-        verify(assetsRepository).save(any(Asset.class));
+        verify(assetsRepository).save(org.mockito.ArgumentMatchers.argThat(
+                (Asset saved) -> "asset:asset-1".equals(saved.getSyncKey())));
+    }
+
+    @Test
+    void rejectsAnotherOwnersAssetIdBeforeReplacingAnyRows() {
+        AssetsRepository assets = mock(AssetsRepository.class);
+        AccessControlService access = mock(AccessControlService.class);
+        when(access.canCurrentActorCreateAsset("u2", "asset-1")).thenReturn(true);
+        when(access.canCurrentActorReplaceAssets("u2")).thenReturn(true);
+        when(assets.findByAssetId("asset-1")).thenReturn(Optional.of(asset()));
+        when(assets.existsByAssetIdIn(List.of("asset-1"))).thenReturn(true);
+        AssetsService service = assetReadService(assets, mock(UsersRepository.class),
+                mock(FriendshipFacts.class), mock(MongoTemplate.class), access);
+        var card = assetCard("asset-1");
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> service.upsert(new AssetUpsertRequestDto("u2", card)))
+                .isInstanceOf(org.springframework.web.server.ResponseStatusException.class);
+        org.assertj.core.api.Assertions.assertThatThrownBy(() ->
+                service.replace(new AssetReplaceRequestDto("u2", List.of(card.toAssetDto()))))
+                .isInstanceOf(org.springframework.web.server.ResponseStatusException.class);
+        verify(assets, never()).save(any(Asset.class));
+        verify(assets, never()).saveAll(any());
     }
 
     @Test
@@ -2906,7 +3071,7 @@ class AssetsServiceTest {
                         "Show \"Waitlist\""),
                 true);
 
-        when(assetsRepository.findByOwnerUserIdAndAssetId("u1", "asset-1")).thenReturn(Optional.empty());
+        when(assetsRepository.findByAssetId("asset-1")).thenReturn(Optional.empty());
         when(accessControlService.canCurrentActorCreateAsset("u1", "asset-1")).thenReturn(true);
         when(usersRepository.findByUserId("u1")).thenReturn(Optional.of(owner));
         when(absoluteAffinityService.resolveAssetAffinity(any(), eq(owner))).thenReturn(42d);
@@ -2942,7 +3107,7 @@ class AssetsServiceTest {
         AccessControlService accessControlService = mock(AccessControlService.class);
         Asset existing = asset();
 
-        when(assetsRepository.findByOwnerUserIdAndAssetId("u1", "asset-1")).thenReturn(Optional.of(existing));
+        when(assetsRepository.findByAssetId("asset-1")).thenReturn(Optional.of(existing));
 
         AssetsService service = AssetTestSupport.wire(new AssetsService(
                 assetsRepository,
@@ -2977,7 +3142,7 @@ class AssetsServiceTest {
         Asset existing = asset();
         var authentication = new TestingAuthenticationToken("firebase-principal", null);
 
-        when(assetsRepository.findByOwnerUserIdAndAssetId("u1", "asset-1")).thenReturn(Optional.of(existing));
+        when(assetsRepository.findByAssetId("asset-1")).thenReturn(Optional.of(existing));
         when(usersRepository.findByUserId("u1")).thenReturn(Optional.of(user("u1", "Owner One", "OO")));
         when(activityMembersRepository.findByOwnerTypeAndOwnerId("asset", "asset-1")).thenReturn(List.of());
         when(accessControlService.canCurrentActorRequestAssetBorrow("u2", "event-1")).thenReturn(true);
@@ -3059,7 +3224,7 @@ class AssetsServiceTest {
         Asset existing = asset();
         existing.setRequests(List.of());
 
-        when(assetsRepository.findByOwnerUserIdAndAssetId("u1", "asset-1")).thenReturn(Optional.of(existing));
+        when(assetsRepository.findByAssetId("asset-1")).thenReturn(Optional.of(existing));
 
         AssetsService service = AssetTestSupport.wire(new AssetsService(
                 assetsRepository,
@@ -3095,7 +3260,7 @@ class AssetsServiceTest {
         AccessControlService accessControlService = mock(AccessControlService.class);
         Asset existing = assetWithPendingBorrowRequest();
 
-        when(assetsRepository.findByOwnerUserIdAndAssetId("u1", "asset-1")).thenReturn(Optional.of(existing));
+        when(assetsRepository.findByAssetId("asset-1")).thenReturn(Optional.of(existing));
         when(accessControlService.canCurrentActorEditAsset("u1", "asset-1")).thenReturn(true);
 
         AssetsService service = AssetTestSupport.wire(new AssetsService(
@@ -3132,7 +3297,7 @@ class AssetsServiceTest {
         AccessControlService accessControlService = mock(AccessControlService.class);
         Asset existing = assetWithPendingBorrowRequest();
 
-        when(assetsRepository.findByOwnerUserIdAndAssetId("u1", "asset-1")).thenReturn(Optional.of(existing));
+        when(assetsRepository.findByAssetId("asset-1")).thenReturn(Optional.of(existing));
         when(accessControlService.canCurrentActorEditAsset("u1", "asset-1")).thenReturn(true);
         when(accessControlService.canCurrentActorApproveAssetBorrow("u2", "asset-1")).thenReturn(true);
 
@@ -3190,7 +3355,7 @@ class AssetsServiceTest {
         Users owner = user("u1", "Owner One", "OO");
         var authentication = new TestingAuthenticationToken("firebase-principal", null);
 
-        when(assetsRepository.findByOwnerUserIdAndAssetId("u1", "asset-1")).thenReturn(Optional.of(existing));
+        when(assetsRepository.findByAssetId("asset-1")).thenReturn(Optional.of(existing));
         when(assetsRepository.save(any(Asset.class))).thenAnswer(invocation -> invocation.getArgument(0));
         when(usersRepository.findByUserId("u1")).thenReturn(Optional.of(owner));
         when(usersRepository.findByUserIdIn(any())).thenReturn(List.of(owner));
@@ -3291,7 +3456,7 @@ class AssetsServiceTest {
         Users owner = user("u1", "Owner One", "OO");
         var authentication = new TestingAuthenticationToken("firebase-principal", null);
 
-        when(assetsRepository.findByOwnerUserIdAndAssetId("u1", "asset-1")).thenReturn(Optional.of(existing));
+        when(assetsRepository.findByAssetId("asset-1")).thenReturn(Optional.of(existing));
         when(assetsRepository.save(any(Asset.class))).thenAnswer(invocation -> invocation.getArgument(0));
         when(usersRepository.findByUserId("u1")).thenReturn(Optional.of(owner));
         when(usersRepository.findByUserIdIn(any())).thenReturn(List.of(owner));
@@ -3353,7 +3518,7 @@ class AssetsServiceTest {
         Users requester = user("u2", "Member Two", "MT");
         var authentication = new TestingAuthenticationToken("firebase-principal", null);
 
-        when(assetsRepository.findByOwnerUserIdAndAssetId("u1", "asset-1")).thenReturn(Optional.of(existing));
+        when(assetsRepository.findByAssetId("asset-1")).thenReturn(Optional.of(existing));
         when(assetsRepository.save(any(Asset.class))).thenAnswer(invocation -> invocation.getArgument(0));
         when(usersRepository.findByUserId("u1")).thenReturn(Optional.of(owner));
         when(usersRepository.findByUserId("u2")).thenReturn(Optional.of(requester));
@@ -3412,7 +3577,7 @@ class AssetsServiceTest {
         Users requester = user("u2", "Member Two", "MT");
         var authentication = new TestingAuthenticationToken("firebase-principal", null);
 
-        when(assetsRepository.findByOwnerUserIdAndAssetId("u1", "asset-1")).thenReturn(Optional.of(existing));
+        when(assetsRepository.findByAssetId("asset-1")).thenReturn(Optional.of(existing));
         when(assetsRepository.save(any(Asset.class))).thenAnswer(invocation -> invocation.getArgument(0));
         when(usersRepository.findByUserId("u1")).thenReturn(Optional.of(owner));
         when(usersRepository.findByUserId("u2")).thenReturn(Optional.of(requester));
@@ -3501,7 +3666,7 @@ class AssetsServiceTest {
         AccessControlService accessControlService = mock(AccessControlService.class);
         Asset existing = assetWithPendingBorrowRequest();
 
-        when(assetsRepository.findByOwnerUserIdAndAssetId("u1", "asset-1")).thenReturn(Optional.of(existing));
+        when(assetsRepository.findByAssetId("asset-1")).thenReturn(Optional.of(existing));
         when(accessControlService.canCurrentActorRejectAssetBorrow("u2", "asset-1")).thenReturn(true);
 
         AssetsService service = AssetTestSupport.wire(new AssetsService(
@@ -3536,7 +3701,7 @@ class AssetsServiceTest {
         AccessControlService accessControlService = mock(AccessControlService.class);
         Asset existing = assetWithEventRequest();
 
-        when(assetsRepository.findByOwnerUserIdAndAssetId("u1", "asset-1")).thenReturn(Optional.of(existing));
+        when(assetsRepository.findByAssetId("asset-1")).thenReturn(Optional.of(existing));
         when(accessControlService.canCurrentActorCancelAssetBorrow("u2", "asset-1")).thenReturn(true);
 
         AssetsService service = AssetTestSupport.wire(new AssetsService(
@@ -3566,10 +3731,39 @@ class AssetsServiceTest {
     }
 
     @Test
+    void removingPaidRequestValidatesBeforeSaveAndDoesNotCancelTheAuditTwice() {
+        AssetsRepository assets = mock(AssetsRepository.class);
+        AccessControlService access = mock(AccessControlService.class);
+        Asset asset = asset();
+        asset.setRequests(List.of(scopedBorrowRequest("req", "u2", "pending", 15d, null, "session")));
+        AtomicReference<Asset> stored = new AtomicReference<>(asset);
+        when(assets.findByOwnerUserIdAndAssetId("u1", "asset-1")).thenAnswer(call -> Optional.of(stored.get()));
+        when(assets.save(any(Asset.class))).thenAnswer(call -> {
+            stored.set(call.getArgument(0));
+            return stored.get();
+        });
+        when(access.canCurrentActorEditAsset("u1", "asset-1")).thenReturn(true);
+        when(access.canCurrentActorRejectAssetBorrow("u2", "asset-1")).thenReturn(true);
+        var service = assetReadService(assets, mock(UsersRepository.class), mock(FriendshipFacts.class),
+                mock(MongoTemplate.class), access);
+        var payments = (PaymentService) org.springframework.test.util.ReflectionTestUtils.getField(service, "paymentService");
+        var removal = new AssetRequestsSaveRequestDto("u1", "asset-1", List.of());
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> service.saveRequests(removal))
+                .isInstanceOf(org.springframework.web.server.ResponseStatusException.class);
+        verify(assets, never()).save(any(Asset.class));
+        when(payments.matchesAssetBooking("session", "u2", "asset-1")).thenReturn(true);
+        service.saveRequests(removal);
+        service.saveRequests(removal);
+        assertThat(stored.get().getRequests()).singleElement().satisfies(row -> assertThat(row.status()).isEqualTo("D"));
+        verify(payments).cancelAssetBooking(eq("session"), any(), any());
+    }
+
+    @Test
     void upsertUsesCalculatedPreviousTotalWhenLegacyBookingAggregateIsZero() {
         AssetsRepository assetsRepository = mock(AssetsRepository.class);
         AccessControlService accessControlService = mock(AccessControlService.class);
         PaymentService paymentService = mock(PaymentService.class);
+        when(paymentService.matchesAssetBooking("checkout-root", "u2", "asset-1")).thenReturn(true);
         Asset existing = assetWithEventRequest();
         AssetRequestRecord previousRequest = existing.getRequests().get(0);
         existing.setRequests(List.of(new AssetRequestRecord(
@@ -3599,7 +3793,7 @@ class AssetsServiceTest {
                         "checkout-root",
                         true))));
 
-        when(assetsRepository.findByOwnerUserIdAndAssetId("u1", "asset-1"))
+        when(assetsRepository.findByAssetId("asset-1"))
                 .thenReturn(Optional.of(existing));
         when(accessControlService.canCurrentActorEditAsset("u1", "asset-1")).thenReturn(true);
         when(assetsRepository.save(any(Asset.class))).thenAnswer(invocation -> invocation.getArgument(0));
@@ -3925,6 +4119,17 @@ class AssetsServiceTest {
             FriendshipFacts friendshipFacts,
             MongoTemplate mongoTemplate,
             AccessControlService accessControlService) {
+        return assetReadService(assetsRepository, usersRepository, friendshipFacts,
+                mongoTemplate, accessControlService, mock(NotificationOutboxService.class));
+    }
+
+    private AssetsService assetReadService(
+            AssetsRepository assetsRepository,
+            UsersRepository usersRepository,
+            FriendshipFacts friendshipFacts,
+            MongoTemplate mongoTemplate,
+            AccessControlService accessControlService,
+            NotificationOutboxService outbox) {
         return AssetTestSupport.wire(new AssetsService(
                 assetsRepository,
                 new com.raxim.myscoutee.domain.accounts.service.ProfileDirectoryService(usersRepository, null),
@@ -3936,7 +4141,7 @@ class AssetsServiceTest {
                 mock(AbsoluteAffinityService.class),
                 mock(AffinityRecomputeTaskService.class),
                 mock(AdminTelemetryService.class),
-                mock(NotificationOutboxService.class),
+                outbox,
                 mock(ChatAttachmentLifecycleService.class),
                 accessControlService,
                 mock(UserActivityCountersService.class), null, null, null, null, null));

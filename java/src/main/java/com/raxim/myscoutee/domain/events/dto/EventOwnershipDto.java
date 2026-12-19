@@ -9,7 +9,9 @@ public record EventOwnershipDto(
         List<String> acceptedMemberUserIds,
         List<String> invitedMemberUserIds,
         List<String> pendingRequestMemberUserIds,
+        Long version,
         String statusBeforeSuppression,
+        String moderationStatus,
         Boolean ticketing,
         String avatar,
         Boolean isTrashed,
@@ -88,7 +90,9 @@ public record EventOwnershipDto(
                 value.getAcceptedMemberUserIds(),
                 value.getInvitedMemberUserIds(),
                 value.getPendingRequestMemberUserIds(),
+                value.getVersion(),
                 value.getStatusBeforeSuppression(),
+                value.getModerationStatus(),
                 value.getTicketing(),
                 value.getAvatar(),
                 value.getIsTrashed(),
@@ -152,6 +156,8 @@ public record EventOwnershipDto(
     @Override public List<String> getAcceptedMemberUserIds() { return acceptedMemberUserIds; }
     @Override public List<String> getInvitedMemberUserIds() { return invitedMemberUserIds; }
     @Override public List<String> getPendingRequestMemberUserIds() { return pendingRequestMemberUserIds; }
+    @Override public String getModerationStatus() { return moderationStatus; }
+    @Override public Long getVersion() { return version; }
     @Override public String getStatusBeforeSuppression() { return statusBeforeSuppression; }
     @Override public Boolean getTicketing() { return ticketing; }
     @Override public String getAvatar() { return avatar; }

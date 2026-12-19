@@ -22,13 +22,12 @@ public final class AssetMembershipsEndpoint {
     @PostMapping(value = AssetMembershipsProtocol.DELETE, produces = "application/json")
     public ResponseEntity<?> delete(HttpServletRequest request) throws java.io.IOException {
         return read(request, AssetMembershipsProtocol.Delete.class, AssetMembershipsProtocol::valid, command ->
-                com.raxim.myscoutee.domain.platform.api.JobGroupContext.call(command.scope().active(), command.scope().groupId(), () -> receipt(() -> owner.delete(command.member()))));
+                com.raxim.myscoutee.domain.platform.api.JobGroupContext.call(command.scope().active(), command.scope().groupId(), () -> new AssetMembershipsProtocol.Receipt(owner.delete(command.member()))));
     }
     private AssetMembershipsProtocol.Result promoted(AssetMembershipsProtocol.Promote command) {
         var result = owner.promote(command.current(), command.assetId(), command.targetUserId(), command.actorUserId(), command.nowIso());
         return new AssetMembershipsProtocol.Result(true, result == null ? null : com.raxim.myscoutee.domain.events.dto.MemberDirectoryEntryDto.from(result));
     }
-    private AssetMembershipsProtocol.Receipt receipt(Runnable action) { action.run(); return new AssetMembershipsProtocol.Receipt(true); }
     private <T> ResponseEntity<?> read(HttpServletRequest request, Class<T> type, Predicate<T> valid, Function<T, Object> action)
             throws java.io.IOException {
         try {

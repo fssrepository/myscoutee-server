@@ -130,6 +130,10 @@ pub(super) async fn project_asset_requests(
     Ok(())
 }
 
+pub(super) fn removed_asset_member(member: &Document) -> bool {
+    matches!(text(member, "status"), "removed" | "deleted")
+}
+
 pub(super) fn deleted_request(req: &Document) -> bool {
     let status = text(req, "status");
     status.eq_ignore_ascii_case("D") || status.eq_ignore_ascii_case("deleted")
@@ -439,7 +443,7 @@ pub(crate) async fn sync_requests_from_members(
             && let Some(member) = by_user.get(uid)
         {
             updated.insert(uid);
-            if text(member, "status") == "deleted" {
+            if removed_asset_member(member) {
                 let mut row = prior.clone();
                 row.insert("status", "D");
                 row
@@ -452,7 +456,7 @@ pub(crate) async fn sync_requests_from_members(
         requests.push(next);
     }
     for uid in ids.into_iter().skip(1) {
-        if !updated.contains(uid) && text(by_user[uid], "status") != "deleted" {
+        if !updated.contains(uid) && !removed_asset_member(by_user[uid]) {
             requests.push(member_request(by_user[uid], None, profiles.get(uid), &now));
         }
     }

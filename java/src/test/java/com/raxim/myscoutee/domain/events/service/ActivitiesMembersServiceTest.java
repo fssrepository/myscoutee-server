@@ -143,6 +143,30 @@ class ActivitiesMembersServiceTest {
     }
 
     @Test
+    void tournamentRostersPreferTheRoomAndDoNotBorrowAnotherEventsLegacyParticipants() {
+        String owner = "event-2:slot:evening";
+        String room = "random-room:" + owner + ":final:final:group:1";
+        String canonical = owner + ":final:final:group:2";
+        var rooms = Map.of("final:group:1", room, "final:group:2", "room-2", "final:group:3", "room-3");
+        var groups = Map.of("final:group:1", "group-1", "final:group:2", canonical, "final:group:3", "group-3");
+        when(activityMembersRepository.findByOwnerTypeAndOwnerIdIn(eq("event"), any())).thenReturn(List.of(
+                member("room", room, "room-user", "Member", "accepted")));
+        when(activityMembersRepository.findByOwnerTypeAndOwnerIdIn(eq("group"), any())).thenReturn(List.of(
+                member("shadow", "group-1", "wrong", "Member", "accepted"),
+                member("removed", canonical, "former", "Member", "removed"),
+                member("old", "final:group:2", "inside", "Member", "accepted"),
+                member("mine", "final:group:3", "inside", "Member", "accepted"),
+                member("other", "final:group:3", "outside", "Member", "accepted")));
+        when(activityMembersRepository.findByOwnerTypeAndOwnerId("event", owner)).thenReturn(List.of(
+                member("eligible", owner, "inside", "Member", "accepted")));
+
+        var selected = service.tournamentMembers(owner, rooms, groups, false);
+        assertThat(selected.get("final:group:1")).containsOnlyKeys("room-user");
+        assertThat(selected.get("final:group:2")).containsOnlyKeys("former");
+        assertThat(selected.get("final:group:3")).containsOnlyKeys("inside");
+    }
+
+    @Test
     void disqualifyMemberKeepsVisibleRecordButRemovesAcceptedParticipation() {
         ActivityEvent event = event("event-1", "host", "admin");
         ActivityMember member = member("member-sync", "event-1", "target", "Member", "accepted");
@@ -448,6 +472,24 @@ class ActivitiesMembersServiceTest {
                     assertThat(member.getOwnerId()).isEqualTo("event-1");
                     assertThat(member.getStatus()).isEqualTo("accepted");
                 });
+    }
+
+    @Test
+    void replaceEventMembersRejectsAnotherMembersKeyAndDuplicateUsersBeforeSaving() {
+        var existing = member("ticket-holder", "event-1", "participant", "Member", "accepted");
+        when(selectedProfile.resolveSelectedUserId("admin")).thenReturn("admin");
+        when(accessControlService.canManageEventMembers("event-1", "admin")).thenReturn(true);
+        when(activityEventsRepository.findBySourceId("event-1")).thenReturn(List.of(event("event-1", "admin", "admin")));
+        when(activityMembersRepository.findByOwnerTypeAndOwnerId("event", "event-1")).thenReturn(List.of(existing));
+
+        for (var entries : List.of(List.of(entry("other", "ticket-holder")), List.of(entry("other"), entry("other")))) {
+            var request = new ActivityMembersReplaceRequestDto(
+                    new ActivityMemberOwnerRefDto("event", "event-1"), entries, 10, "admin");
+            var error = assertThrows(ResponseStatusException.class, () -> service.replace(request));
+            assertThat(error.getStatusCode().value()).isEqualTo(409);
+        }
+        verify(activityMembersRepository, never()).saveAll(anyList());
+        assertThat(existing.getUserId()).isEqualTo("participant");
     }
 
     @Test
@@ -3805,8 +3847,12 @@ class ActivitiesMembersServiceTest {
     }
 
     private ActivityMemberEntryDto entry(String userId) {
+        return entry(userId, null);
+    }
+
+    private ActivityMemberEntryDto entry(String userId, String syncKey) {
         return new ActivityMemberEntryDto(
-                null,
+                syncKey,
                 userId,
                 userId,
                 "TU",

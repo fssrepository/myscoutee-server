@@ -3,6 +3,7 @@ package com.raxim.myscoutee.microservices.transport.assets;
 import java.net.URI;
 import java.time.Duration;
 import com.raxim.myscoutee.domain.assets.api.AssetDerivedUpdates;
+import com.raxim.myscoutee.domain.notifications.api.NotificationDelivery.NotificationIntent;
 import com.raxim.myscoutee.domain.assets.dto.AssetVersionDto;
 import com.raxim.myscoutee.microservices.transport.common.RemoteReadTransport;
 import io.micrometer.core.instrument.MeterRegistry;
@@ -20,8 +21,8 @@ public final class RemoteAssetDerivedUpdates extends RemoteReadTransport impleme
         var command = new AssetDerivedUpdatesProtocol.AffinityCommand(version, affinity, boost);
         return send(AssetDerivedUpdatesProtocol.AFFINITY, command, AssetDerivedUpdatesProtocol.valid(command));
     }
-    @Override public boolean updateStatusVersionIfCurrent(AssetVersionDto version, String status, String previousStatus) {
-        var command = new AssetDerivedUpdatesProtocol.StatusCommand(version, status, previousStatus);
+    @Override public boolean updateStatusVersionIfCurrent(AssetVersionDto version, String status, String previousStatus, Long expectedVersion, NotificationIntent notification) {
+        var command = new AssetDerivedUpdatesProtocol.StatusCommand(version, status, previousStatus, expectedVersion, notification);
         return send(AssetDerivedUpdatesProtocol.STATUS, command, AssetDerivedUpdatesProtocol.valid(command));
     }
     private boolean send(String path, Object command, boolean valid) {

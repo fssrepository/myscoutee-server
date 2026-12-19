@@ -20,18 +20,34 @@ import org.springframework.data.mongodb.core.query.Query;
 
 import com.raxim.myscoutee.domain.email.config.EmailProperties;
 import com.raxim.myscoutee.domain.email.document.EmailOutboxItem;
-import com.raxim.myscoutee.domain.email.repository.EmailOutboxRepository;
+import org.springframework.data.mongodb.core.query.Update;
+import org.springframework.data.mongodb.core.FindAndModifyOptions;
+import java.time.Instant;
 
 @org.junit.jupiter.api.Tag("standard")
 class PromotionalEmailDeliveryProcessorTest {
+    @Test
+    void interruptedDeliveryWakesUpEvenWhenNoOtherMailIsPending() {
+        var mongo = org.mockito.Mockito.mock(MongoTemplate.class);
+        var processor = new PromotionalEmailDeliveryProcessor(new EmailProperties(), mongo, null, null, null, null);
+        var item = new EmailOutboxItem();
+        Instant started = Instant.parse("2026-01-01T10:00:00Z");
+        item.setUpdatedDate(started.toString());
+        when(mongo.findOne(any(Query.class), eq(EmailOutboxItem.class))).thenReturn(item);
+        assertThat(processor.recoverInterrupted(started)).isEqualTo(started.plusSeconds(120));
+        processor.recoverInterrupted(started.plusSeconds(121));
+        var update = ArgumentCaptor.forClass(Update.class);
+        verify(mongo).updateMulti(any(Query.class), update.capture(), eq(EmailOutboxItem.class));
+        assertThat(update.getValue().getUpdateObject().get("$set", org.bson.Document.class))
+                .containsEntry("status", "UNKNOWN");
+    }
+
     @Test
     void usesTheSnapshottedDeploymentNameAsSenderName() {
         EmailProperties properties = new EmailProperties();
         properties.setEnabled(true);
         properties.setFromEmail("no-reply@example.test");
         properties.setFromName("MyScoutee");
-        EmailOutboxRepository repository =
-                org.mockito.Mockito.mock(EmailOutboxRepository.class);
         MongoTemplate mongoTemplate =
                 org.mockito.Mockito.mock(MongoTemplate.class);
         EmailProviderGateway gateway =
@@ -52,7 +68,10 @@ class PromotionalEmailDeliveryProcessorTest {
         when(mongoTemplate.find(
                 any(Query.class),
                 eq(EmailOutboxItem.class)))
-                .thenReturn(List.of(item));
+                .thenReturn(List.of(item, item));
+        item.setId("outbox-1");
+        when(mongoTemplate.findAndModify(any(Query.class), any(Update.class), any(FindAndModifyOptions.class), eq(EmailOutboxItem.class)))
+                .thenReturn(item).thenReturn(null);
         when(gateway.send(any(EmailSendRequest.class)))
                 .thenReturn(new EmailSendResult(
                         true,
@@ -62,7 +81,6 @@ class PromotionalEmailDeliveryProcessorTest {
         PromotionalEmailDeliveryProcessor processor =
                 new PromotionalEmailDeliveryProcessor(
                         properties,
-                        repository,
                         mongoTemplate,
                         gateway, null, null, null);
 

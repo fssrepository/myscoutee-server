@@ -299,13 +299,6 @@ pub async fn take_over(
     else {
         return Ok(None);
     };
-    db.collection::<Document>("assetRequests")
-        .update_many(
-            doc! {"assetId":id,"ownerUserId":owner},
-            doc! {"$set":{"ownerUserId":actor}},
-        )
-        .await
-        .map_err(|_| STORAGE)?;
     deliver(db, &next, outbox).await.map_err(|_| STORAGE)?;
     changed_asset_card(db, &next, actor).await.map(Some)
 }

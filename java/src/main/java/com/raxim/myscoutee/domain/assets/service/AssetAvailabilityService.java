@@ -3,6 +3,10 @@ package com.raxim.myscoutee.domain.assets.service;
 import org.springframework.stereotype.Service;
 
 import java.util.List;
+import com.raxim.myscoutee.domain.accounts.api.AssetProfiles;
+import com.raxim.myscoutee.domain.accounts.api.AuthenticatedActor;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.util.StringUtils;
 
 import com.raxim.myscoutee.domain.assets.document.AssetRequest;
 import com.raxim.myscoutee.domain.assets.dto.AssetsDtos.AssetOccupancyPageDto;
@@ -14,6 +18,7 @@ import com.raxim.myscoutee.domain.assets.mapper.AssetAvailabilityMapper;
 public class AssetAvailabilityService {
     private final AssetAvailabilityRepository availabilityRepository;
     private final AssetAvailabilityMapper availabilityMapper;
+    private final AssetProfiles profiles;
     private final com.raxim.myscoutee.domain.events.api.EventOwnershipReads events;
     private final com.raxim.myscoutee.domain.groups.api.GroupDirectory groups;
     private com.raxim.myscoutee.domain.access.api.AccessPermissions access;
@@ -26,8 +31,10 @@ public class AssetAvailabilityService {
     public AssetAvailabilityService(
             AssetAvailabilityRepository availabilityRepository,
             AssetAvailabilityMapper availabilityMapper,
+            AssetProfiles profiles,
             com.raxim.myscoutee.domain.events.api.EventOwnershipReads events,
             com.raxim.myscoutee.domain.groups.api.GroupDirectory groups) {
+        this.profiles = profiles;
         this.events = events;
         this.groups = groups;
 
@@ -80,6 +87,17 @@ public class AssetAvailabilityService {
 
     private String readActor(String requested) {
         if (access == null || !access.requiresAuthenticatedActor()) return requested;
-        return access.resolveActorUserId(org.springframework.security.core.context.SecurityContextHolder.getContext().getAuthentication());
+        var authentication = SecurityContextHolder.getContext().getAuthentication();
+        String actorId = access.resolveActorUserId(authentication);
+        if (!StringUtils.hasText(actorId)) return null;
+        if (authentication != null && authentication.getPrincipal() instanceof AuthenticatedActor principal
+                && actorId.equals(principal.getUserId())) {
+            var profile = principal.getProfileIdentity();
+            if (profile != null && actorId.equals(profile.userId())) {
+                return StringUtils.hasText(profile.accountUserId()) ? profile.accountUserId() : actorId;
+            }
+        }
+        return profiles.findByUserId(actorId).map(profile -> profile.getAccountUserId())
+                .filter(StringUtils::hasText).orElse(actorId);
     }
 }

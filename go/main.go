@@ -181,15 +181,17 @@ func accountRoutes(ctx context.Context, mux *http.ServeMux, db bootstrap.Databas
 		affinity.StartGraphLayout(ctx, registry, labels[registry.DB])
 		adminservice.WatchTelemetry(ctx, db.Changes[registry.DB], registry, labels[registry.DB])
 		events.WatchMembershipCounters(db.Changes[registry.DB], registry.DB)
-		eventsapi.LifecycleWork().Recovery().Watch(db.Changes[registry.DB], registry.DB)
 		communityCounters.WatchCommunityCounters(db.Changes[registry.DB], registry.DB)
 		campaigns.WatchCounters(db.Changes[registry.DB], registry.DB)
 		feedback.WatchFeedbackCounters(db.Changes[registry.DB], registry.DB)
 		feedback.WatchEvaluationCounters(db.Changes[registry.DB], registry.DB)
 		outbox := jobs.Outbox{DB: registry.DB, Demo: registry.Demo, Firebase: auth.FirebaseEnabled(), Routing: auth.Notifications}
+		eventWork := eventsapi.LifecycleWork()
+		eventWork.Outbox = &outbox
+		eventWork.Recovery().Watch(db.Changes[registry.DB], registry.DB)
 		assets.LifecycleWork(outbox).Recovery().Watch(db.Changes[registry.DB], registry.DB)
 		communityCounters.WatchVoting(db.Changes[registry.DB], registry, outbox)
-		affinity.RecomputeWorker{ModelStatus: platformjobs.ModelStatus{Outbox: outbox, Project: chataccess.ProjectAttachment}}.Start(ctx, db.Changes[registry.DB], registry, labels[registry.DB])
+		affinity.RecomputeWorker{ModelStatus: platformjobs.ModelStatus{Outbox: outbox}}.Start(ctx, db.Changes[registry.DB], registry, labels[registry.DB])
 		payments.WatchCancellations(db.Changes[registry.DB], registry, outbox, db.Real == db.Demo, func(ctx context.Context, box jobs.Outbox, profile bson.M, id, uid string) int {
 			_, code := eventsapi.ApplyEventRemoval(ctx, box, db.Redis, chatState, profile, id, uid)
 			return code

@@ -239,7 +239,7 @@ func (s *EventSync) setDefinition(user, fields bson.M) {
 	inherited := func(key string) string { return cmp.Or(get(key), memberText(old, key)) }
 	now := memberText(row, "updatedDate")
 	if old == nil {
-		row["_id"], row["syncKey"] = bson.NewObjectID(), get("syncKey")
+		row["_id"], row["syncKey"] = "event:"+s.ID, get("syncKey")
 		row["createdDate"], row["createdUser"] = now, s.Actor
 	}
 	if memberText(row, "syncKey") == "" {

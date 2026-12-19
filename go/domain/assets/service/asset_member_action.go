@@ -96,6 +96,7 @@ func (w AssetLifecycleWork) MemberAction(ctx context.Context, user bson.M, q dto
 	if err != nil {
 		return nil, "", 503
 	}
+	pending, _ := asset["pendingAssignmentPayment"].(bson.M)
 	var pair payments.AssetPaymentReplacement
 	leavingManager, remaining := false, false
 	switch action {
@@ -137,10 +138,10 @@ func (w AssetLifecycleWork) MemberAction(ctx context.Context, user bson.M, q dto
 		if !scopedBorrower(prior, event, sub) || from == "" || from == actor || !acceptedPolicies(asset, q.AcceptedPolicyIDs) {
 			return nil, "", 200
 		}
-		if actor == manager {
+		if actor == manager && pending == nil {
 			return result, "", 200
 		}
-		if manager != from {
+		if manager != actor && manager != from {
 			return nil, "", 200
 		}
 		var previous bson.M
@@ -184,32 +185,75 @@ func (w AssetLifecycleWork) MemberAction(ctx context.Context, user bson.M, q dto
 			return nil, "", 200
 		}
 	}
-	changes, code := requestPayments(ctx, db, asset, patch)
+	var deferred string
+	if remaining {
+		// The successor settles this payment when the assignment changes hands.
+		deferred = requestID(prior)
+	}
+	changes, code := requestPayments(ctx, db, asset, patch, deferred)
 	if code != 200 {
 		return nil, "", code
 	}
-	if action == "take-over" {
+	paid := pair.Predecessor != ""
+	if paid {
+		intent := bson.M{"eventId": event, "subEventId": sub, "requestId": requestID(prior), "predecessor": pair.Predecessor, "successor": pair.Successor}
+		if pending == nil {
+			asset, code = persistAsset(ctx, db, asset, bson.M{"pendingAssignmentPayment": intent})
+			if code != 200 {
+				return nil, "", code
+			}
+		} else if !maps.Equal(intent, pending) {
+			return nil, "", 409
+		}
+	} else if action == "take-over" && pending != nil {
+		return nil, "", 409
+	}
+	if action == "take-over" && manager != actor {
 		transferred, err := events.TransferScopedAssetManager(ctx, db, event, sub, id, manager, actor)
 		if err != nil {
 			return nil, "", 503
 		}
 		if !transferred {
+			if paid && pending == nil {
+				actual, err := events.ScopedAssetManager(ctx, db, id, event, sub)
+				if err != nil {
+					return nil, "", 503
+				}
+				if actual != actor {
+					if _, err = updateAssetSnapshot(ctx, db, asset, bson.M{}, "pendingAssignmentPayment"); err != nil {
+						return nil, "", 503
+					}
+				}
+			}
 			return nil, "", 200
+		}
+	}
+	if paid {
+		if code = changes.Apply(ctx, db, text(asset, "title"), w.Outbox.Demo); code != 200 {
+			return nil, "", code
 		}
 	}
 	saved, code := persistAsset(ctx, db, asset, patch)
 	if code == 200 && syncAssetRequestProjection(ctx, db, asset, saved) != nil {
 		code = 503
 	}
-	if code == 200 {
-		code = changes.Apply(ctx, db, text(saved, "title"))
+	if code == 200 && !paid {
+		code = changes.Apply(ctx, db, text(saved, "title"), w.Outbox.Demo)
 	}
 	if code == 200 && action == "take-over" {
 		code = pair.Complete(ctx, db, w.Outbox.Demo, actor, event, sub)
+		if code == 200 && paid {
+			saved, err = updateAssetSnapshot(ctx, db, saved, bson.M{}, "pendingAssignmentPayment")
+			if err != nil {
+				code = 503
+			} else if saved == nil {
+				code = 409
+			}
+		}
 	}
 	if code != 200 {
 		// Do not reverse ownership after an indeterminate provider or database reply.
-		if action == "take-over" && code < 500 {
+		if action == "take-over" && !paid && code < 500 {
 			if _, err = events.TransferScopedAssetManager(ctx, db, event, sub, id, actor, manager); err != nil {
 				return nil, "", 503
 			}
@@ -219,7 +263,7 @@ func (w AssetLifecycleWork) MemberAction(ctx context.Context, user bson.M, q dto
 	key := "asset.requests.changed"
 	if action == "take-over" {
 		key = "asset.assignment.taken-over"
-		err = assignmentNotices(ctx, db, w.Outbox, saved, event, sub, manager, actor, pair.Predecessor)
+		err = assignmentNotices(ctx, db, w.Outbox, saved, event, sub, strings.TrimSpace(q.PreviousManagerUserID), actor, pair.Predecessor)
 	} else {
 		change := ScopedAssetChange{Before: asset, After: saved}
 		err = change.Notify(ctx, db, event, sub, actor, w.Outbox)

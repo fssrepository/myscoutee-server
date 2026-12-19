@@ -269,7 +269,7 @@ func leaveEvent(w http.ResponseWriter, r *http.Request, a account.Accounts, p *a
 		}
 	} else if plan.Admin && !req.RemoveMembershipOnly {
 		result, status := plan.TrashAsOrganizer(ctx, a.DB, p.User, a.Demo, LifecycleWork(), func() int {
-			return payment.CancelEventBooking(ctx, a.DB, p.User, plan.Event, strings.TrimSpace(req.SlotSourceID))
+			return payment.CancelEventBooking(ctx, a.DB, p.User, plan.Event, strings.TrimSpace(req.SlotSourceID), a.Demo)
 		})
 		if status != 200 {
 			w.WriteHeader(status)
@@ -619,6 +619,16 @@ func SyncEvent(ctx context.Context, a account.Accounts, user bson.M, client redi
 	booking, code := payment.EventPayment(ctx, a.DB, session, actor, id)
 	if code != 200 {
 		return nil, code
+	}
+	if session != "" {
+		slot := ""
+		if q.NextSlot != nil && q.NextSlot.ID != nil {
+			slot = strings.TrimSpace(*q.NextSlot.ID)
+		}
+		storedSlot, _ := booking["slotSourceId"].(string)
+		if booking == nil || strings.TrimSpace(storedSlot) != slot {
+			return nil, 403
+		}
 	}
 	if code = plan.Save(ctx, a.DB); code != 200 {
 		return nil, code

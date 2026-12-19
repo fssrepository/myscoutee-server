@@ -5,6 +5,7 @@ import com.raxim.myscoutee.common.dto.SharedDtos.PricingCancellationPolicyDto;
 import com.raxim.myscoutee.domain.events.dto.EventsDtos.*;
 
 public interface EventPayments {
+    boolean matchesEventBooking(String session, String userId, String sourceId, String slot);
     String FULFILLMENT_KIND_CLIENT = "client";
     String FULFILLMENT_KIND_EVENT_JOIN = "event_join";
     EventCheckoutSessionDto payCheckout(EventCheckoutRequestDto request, String provider);

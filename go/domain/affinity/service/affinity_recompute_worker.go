@@ -35,7 +35,7 @@ func (w RecomputeWorker) Start(ctx context.Context, stream *changes.Changes, reg
 	watch := strings.EqualFold(os.Getenv("AFFINITY_RECOMPUTE_CHANGE_STREAM_ENABLED"), "true")
 	if watch {
 		var changed atomic.Bool
-		stream.Watch(changes.Subscription{Name: recomputeRule, Collections: []string{taskCollection, "notificationRuleConfigs"}, Fields: []string{"availableAtIso", "enabled", "status", "baseGroupId"}, BeforeWakeup: func() { changed.Store(true) }, Run: func(ctx context.Context) (time.Time, error) {
+		stream.Watch(changes.Subscription{Name: recomputeRule, Collections: []string{taskCollection, "notificationRuleConfigs"}, Fields: []string{"availableAtIso", "leaseUntilIso", "enabled", "status", "baseGroupId"}, BeforeWakeup: func() { changed.Store(true) }, Run: func(ctx context.Context) (time.Time, error) {
 			worker := w
 			worker.Labels = labels.Bundle("en", "", "").Data
 			return worker.run(ctx, registry, false, changed.Swap(false))
@@ -50,7 +50,7 @@ func (w RecomputeWorker) Start(ctx context.Context, stream *changes.Changes, reg
 				case <-ctx.Done():
 					return
 				case now := <-ticker.C:
-					if registry.DB.Collection(taskCollection).FindOne(ctx, bson.M{"status": "pending", "availableAtIso": bson.M{"$lte": util.ISO(now)}}, options.FindOne().SetProjection(bson.M{"_id": 1})).Err() != nil {
+					if registry.DB.Collection(taskCollection).FindOne(ctx, dueTasks(util.ISO(now)), options.FindOne().SetProjection(bson.M{"_id": 1})).Err() != nil {
 						continue
 					}
 					worker := w
@@ -85,6 +85,43 @@ func (w RecomputeWorker) run(ctx context.Context, registry *jobs.NotificationRul
 	return earliest, err
 }
 
+func dueTasks(stamp string) bson.M {
+	return bson.M{"$or": bson.A{
+		bson.M{"status": "pending", "availableAtIso": bson.M{"$lte": stamp}},
+		bson.M{"status": "running", "leaseUntilIso": bson.M{"$gt": "", "$lte": stamp}},
+	}}
+}
+
+// Read the next queue and lease deadlines in one round trip. The final sort sees at most two rows.
+func nextTask(ctx context.Context, tasks *mongo.Collection, group *string) (*bson.M, error) {
+	cursor, err := tasks.Aggregate(ctx, bson.A{
+		bson.M{"$match": bson.M{"baseGroupId": group, "status": "pending"}},
+		bson.M{"$sort": bson.M{"availableAtIso": 1}},
+		bson.M{"$limit": 1},
+		bson.M{"$project": bson.M{"availableAtIso": 1}},
+		bson.M{"$unionWith": bson.M{"coll": taskCollection, "pipeline": bson.A{
+			bson.M{"$match": bson.M{"baseGroupId": group, "status": "running", "leaseUntilIso": bson.M{"$gt": ""}}},
+			bson.M{"$sort": bson.M{"leaseUntilIso": 1}},
+			bson.M{"$limit": 1},
+			bson.M{"$project": bson.M{"availableAtIso": "$leaseUntilIso"}},
+		}}},
+		bson.M{"$sort": bson.M{"availableAtIso": 1}},
+		bson.M{"$limit": 1},
+	})
+	if err != nil {
+		return nil, err
+	}
+	defer cursor.Close(ctx)
+	if !cursor.Next(ctx) {
+		return nil, cursor.Err()
+	}
+	var row bson.M
+	if err := cursor.Decode(&row); err != nil {
+		return nil, err
+	}
+	return &row, nil
+}
+
 func (w RecomputeWorker) runGroup(ctx context.Context, job jobs.JobRule, scheduled, changed bool) (time.Time, error) {
 	now := time.Now()
 	m := recomputeCounters(w.Outbox.Demo, job.Group)
@@ -93,7 +130,7 @@ func (w RecomputeWorker) runGroup(ctx context.Context, job jobs.JobRule, schedul
 			return time.Time{}, err
 		}
 	}
-	first, err := store.One[bson.M](w.Outbox.DB.Collection(taskCollection).FindOne(ctx, bson.M{"baseGroupId": job.Group, "status": "pending"}, options.FindOne().SetSort(bson.M{"availableAtIso": 1}).SetProjection(bson.M{"availableAtIso": 1})))
+	first, err := nextTask(ctx, w.Outbox.DB.Collection(taskCollection), job.Group)
 	if err != nil {
 		return time.Time{}, err
 	}
@@ -161,7 +198,8 @@ func (w RecomputeWorker) Process(ctx context.Context, group *string, now time.Ti
 	start := time.Now()
 	stamp := util.ISO(now)
 	tasks := db.Collection(taskCollection)
-	filter := bson.M{"baseGroupId": group, "status": "pending", "availableAtIso": bson.M{"$lte": stamp}}
+	filter := dueTasks(stamp)
+	filter["baseGroupId"] = group
 	due, err := store.Find[bson.M](ctx, tasks, filter, options.Find().SetSort(bson.M{"availableAtIso": 1}).SetLimit(limit).SetProjection(bson.M{"targetType": 1, "targetId": 1, "availableAtIso": 1, "updatedDate": 1, "createdDate": 1}))
 	if err != nil {
 		return 0, err

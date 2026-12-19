@@ -5,6 +5,7 @@ import com.raxim.myscoutee.domain.assets.api.AssetOwnership;
 
 /** Stored asset read view. Writes carry only AssetVersionDto and explicit changed fields. */
 public record AssetOwnershipDto(
+        Long version,
         String statusBeforeSuppression,
         String moderationStatus,
         com.raxim.myscoutee.common.dto.SharedDtos.PricingConfigDto pricing,
@@ -45,6 +46,7 @@ public record AssetOwnershipDto(
     public static AssetOwnershipDto from(AssetOwnership.Asset value) {
         if (value == null) return null;
         return new AssetOwnershipDto(
+                value.getVersion(),
                 value.getStatusBeforeSuppression(),
                 value.getModerationStatus(),
                 value.getPricing(),
@@ -78,6 +80,7 @@ public record AssetOwnershipDto(
                 value.getOwnerReleasedAtIso(),
                 value.getRequests());
     }
+    @Override public Long getVersion() { return version; }
     @Override public String getStatusBeforeSuppression() { return statusBeforeSuppression; }
     @Override public String getModerationStatus() { return moderationStatus; }
     @Override public com.raxim.myscoutee.common.dto.SharedDtos.PricingConfigDto getPricing() { return pricing; }

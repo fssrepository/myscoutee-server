@@ -32,6 +32,13 @@ public final class EventPaymentsEndpoint {
         catch (org.springframework.web.server.ResponseStatusException rejected) { return response(rejected.getStatusCode().value(), new EventPaymentsProtocol.Error("OWNER_REJECTED")); }
         catch (RuntimeException unknown) { return response(503, new EventPaymentsProtocol.Error("EVENT_PAYMENTS_UNAVAILABLE")); }
     }
+    @PostMapping(value = EventPaymentsProtocol.MATCH, produces = "application/json")
+    public ResponseEntity<?> match(HttpServletRequest request) throws java.io.IOException {
+        return read(request, EventPaymentsProtocol.Join.class, EventPaymentsProtocol::valid, command ->
+                com.raxim.myscoutee.domain.platform.api.JobGroupContext.call(command.scope().active(), command.scope().groupId(),
+                        () -> new EventPaymentsProtocol.Decision(owner.matchesEventBooking(
+                                command.session(), command.userId(), command.sourceId(), command.slot()))));
+    }
     @PostMapping(value = EventPaymentsProtocol.JOIN, produces = "application/json")
     public ResponseEntity<?> join(HttpServletRequest request) throws java.io.IOException {
         return read(request, EventPaymentsProtocol.Join.class, EventPaymentsProtocol::valid, command ->

@@ -730,6 +730,7 @@ public class ChatService implements com.raxim.myscoutee.domain.chat.api.ChatQuer
         List<Chat> chatDocuments = chatDocumentsForMutation(accessSnapshot, userId);
         message.setChatId(accessSnapshot.chatId());
         message.setMongoId(ChatMessage.buildMongoId(accessSnapshot.chatId(), message.getId()));
+        var quote = ChatPrivacyService.stageReply(message);
         message.refreshMessageSearchFields();
         if (StringUtils.hasText(message.getClientId())) {
             try { chatMessagesRepository.insert(message); }
@@ -738,6 +739,7 @@ public class ChatService implements com.raxim.myscoutee.domain.chat.api.ChatQuer
                         accessSnapshot.chatId(), message.getId()).orElseThrow(), userId);
             }
         } else chatMessagesRepository.save(message);
+        ChatPrivacyService.finishReply(chatMessagesRepository, message, quote);
         ChatStreamEvent streamEvent = chatMessageMapper.toStreamEvent(accessSnapshot.chatId(), message);
         CompletableFuture<Boolean> redisPublish = publishChatEventAsync(streamEvent);
         List<Chat> updatedDocuments = updateChatSummaries(chatDocuments, message, userId, true);

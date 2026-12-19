@@ -6,4 +6,4 @@ import com.raxim.myscoutee.domain.notifications.api.NotificationDelivery.Notific
 /** Immutable effects captured with one asset lifecycle transition. */
 public record AssetLifecycleWorkDto(@org.springframework.data.mongodb.core.mapping.Field("id") String id,
         long revision, String actor, boolean available, String reason,
-        NotificationIntent notification, List<String> counterUsers) {}
+        NotificationIntent notification, List<String> counterUsers, String previousOwnerUserId, Boolean profileStatus) {}

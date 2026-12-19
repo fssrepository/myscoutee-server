@@ -16,7 +16,6 @@ import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
-import static org.mockito.Mockito.timeout;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -1257,11 +1256,11 @@ class ChatServiceTest {
                                 && "message".equals(event.type())
                                 && chatId.equals(event.chatId())
                                 && "admin".equals(event.senderId())));
-        verify(chatStreamPublisher, timeout(1000)).publish(org.mockito.ArgumentMatchers.argThat(event ->
+        verify(chatStreamPublisher).publishAsync(org.mockito.ArgumentMatchers.argThat(event ->
                 event != null
                         && "message".equals(event.type())
                         && chatId.equals(event.chatId())
-                        && "admin".equals(event.senderId())));
+                        && "admin".equals(event.senderId())), any(java.util.concurrent.Executor.class));
         verify(homeUserProfileService).evictUserReadCaches(java.util.Set.of("target", "admin"));
     }
 

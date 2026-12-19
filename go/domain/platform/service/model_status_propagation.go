@@ -14,14 +14,12 @@ import (
 	jobs "github.com/fssrepository/myscoutee-base/server/go/domain/notifications/service"
 	"github.com/fssrepository/myscoutee-server/go/common/delivery/lifecycle"
 	"go.mongodb.org/mongo-driver/v2/bson"
-	"go.mongodb.org/mongo-driver/v2/mongo"
 	"go.mongodb.org/mongo-driver/v2/mongo/options"
 )
 
 type ModelStatus struct {
-	Outbox  jobs.Outbox
-	Labels  map[string]string
-	Project func(context.Context, *mongo.Database, string, string, int64, bool, string) error
+	Outbox jobs.Outbox
+	Labels map[string]string
 }
 type StatusTargets struct {
 	Events, Assets map[string]*StatusDependent
@@ -279,6 +277,9 @@ func (s ModelStatus) applyOwned(ctx context.Context, kind string, ids, managed [
 }
 
 func (s ModelStatus) applyStatus(ctx context.Context, kind, id string, row bson.M, v *responsibility, statuses map[string]string, out *StatusTargets) error {
+	if slices.Contains([]string{"blocked", "rejected", "under-review"}, statusText(row, "moderationStatus")) {
+		return nil
+	}
 	var active []string
 	next := ""
 	for _, uid := range v.admins {
@@ -305,9 +306,6 @@ func (s ModelStatus) applyStatus(ctx context.Context, kind, id string, row bson.
 		if !hidden || kind == "asset" && len(active) == 0 {
 			return nil
 		}
-		if current == "B" && slices.Contains([]string{"blocked", "rejected", "under-review"}, statusText(row, "moderationStatus")) {
-			return nil
-		}
 		if kind == "event" {
 			capacity := lifecycle.Revision(row["capacityTotal"])
 			if capacity > 0 && max(lifecycle.Revision(row["acceptedMembers"]), int64(v.accepted)) >= capacity {
@@ -327,13 +325,29 @@ func (s ModelStatus) applyStatus(ctx context.Context, kind, id string, row bson.
 		previous = cmp.Or(previous, "A")
 		update["$set"] = bson.M{"status": next, "statusBeforeSuppression": previous}
 	}
-	q := bson.M{"_id": row["_id"], "status": row["status"], "version": row["version"]}
+	q := bson.M{"_id": row["_id"], "status": row["status"], "version": row["version"], "moderationStatus": row["moderationStatus"]}
 	if id, ok := row["_id"].(string); ok {
 		q["_id"] = store.MongoID(id)
 	}
 	if statusText(row, "updatedDate") != "" {
 		q["updatedDate"] = row["updatedDate"]
 	}
+	// Save the attachment revision and its recipients atomically with the status.
+	work := bson.M{"id": util.UUID(), "revision": lifecycle.Revision(row["version"]) + 1,
+		"profileStatus": true, "actor": statusText(row, "updatedUser"), "available": restore}
+	if kind == "asset" {
+		work["counterUsers"] = bson.A{}
+		if !restore {
+			work["reason"] = next
+		}
+	} else if !restore {
+		work["attachmentReason"] = next
+	}
+	if notice := s.notice(kind, id, row, next, previous, active, v.members); notice != nil {
+		work["notification"] = notice
+	}
+	q["lifecycleWork.31"] = bson.M{"$exists": false}
+	update["$push"] = bson.M{"lifecycleWork": work}
 	result, err := s.Outbox.DB.Collection(kind+"s").UpdateOne(ctx, q, update)
 	if err != nil {
 		return err
@@ -342,13 +356,10 @@ func (s ModelStatus) applyStatus(ctx context.Context, kind, id string, row bson.
 		out.Conflict = true
 		return nil
 	}
-	if err = s.notice(ctx, kind, id, row, next, previous, active, v.members); err != nil {
-		return err
-	}
-	return s.Project(ctx, s.Outbox.DB, kind, id, lifecycle.Revision(row["version"])+1, restore, next)
+	return nil
 }
 
-func (s ModelStatus) notice(ctx context.Context, kind, id string, row bson.M, next, previous string, active, members []string) error {
+func (s ModelStatus) notice(kind, id string, row bson.M, next, previous string, active, members []string) *notify.NotificationIntent {
 	scope := kind + "-active-admins"
 	if kind == "asset" {
 		scope = "asset-active-managers"
@@ -391,6 +402,5 @@ func (s ModelStatus) notice(ctx context.Context, kind, id string, row bson.M, ne
 	title := cmp.Or(statusText(row, "title"), s.Labels[kind])
 	key := "notification.kind." + name + "."
 	const icon = "/assets/logo/heart.webp"
-	_, err := s.Outbox.Enqueue(ctx, notify.NotificationIntent{Type: name, EntityType: kind, EntityID: id, RecipientScope: scope, RecipientUserIDs: audience, Title: s.Labels[key+"title"], Body: strings.ReplaceAll(s.Labels[key+"message"], "{"+kind+"Title}", title), ClickURL: "/game", IconURL: cmp.Or(statusText(row, "imageUrl"), icon), BadgeURL: icon, Tag: name + "-" + id, Payload: map[string]string{kind + "Id": id, kind + "Title": title, kind + "Status": next, "previousStatus": previous}, CreatedUser: statusText(row, "updatedUser")})
-	return err
+	return &notify.NotificationIntent{Type: name, EntityType: kind, EntityID: id, RecipientScope: scope, RecipientUserIDs: audience, Title: s.Labels[key+"title"], Body: strings.ReplaceAll(s.Labels[key+"message"], "{"+kind+"Title}", title), ClickURL: "/game", IconURL: cmp.Or(statusText(row, "imageUrl"), icon), BadgeURL: icon, Tag: name + "-" + id, Payload: map[string]string{kind + "Id": id, kind + "Title": title, kind + "Status": next, "previousStatus": previous}, CreatedUser: statusText(row, "updatedUser")}
 }

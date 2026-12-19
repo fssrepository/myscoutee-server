@@ -29,7 +29,8 @@ class AccountSessionCredentialTest {
             try (var client = MongoClients.create("mongodb://" + address.getHost() + ":" + address.getPort())) {
                 var mongo = new MongoTemplate(client, "account-session-contract");
                 var audits = new MongoRepositoryFactory(mongo).getRepository(UserLoginAuditsRepository.class);
-                var service = new UserLoginSessionService(mongo, audits, mock(NotificationDelivery.class), 2);
+                var service = new UserLoginSessionService(mongo, audits, mock(NotificationDelivery.class), 2,
+                        new org.springframework.context.support.StaticMessageSource());
                 for (String role : List.of("U", "A", "O")) {
                     var user = new Users(); user.setUserId("account-" + role); user.setName("Account");
                     var principal = new FirebasePrincipal(user.getUserId(), "account@example.test", List.of("U", role), user, true);

@@ -84,10 +84,8 @@ public class AffinityRecomputeChangeStreamService {
             return;
         }
         changes.watch("affinity-recompute", java.util.Set.of(mongoTemplate.getCollectionName(AffinityRecomputeTask.class)),
-                java.util.Set.of("status", "availableAtIso", "baseGroupId"), () -> {
-                    restorePendingWakeups();
-                    return null;
-                }, metricsService::recordChangeStreamError);
+                java.util.Set.of("status", "availableAtIso", "leaseUntilIso", "baseGroupId"),
+                this::restorePendingWakeups, metricsService::recordChangeStreamError);
     }
 
     @PreDestroy
@@ -107,11 +105,13 @@ public class AffinityRecomputeChangeStreamService {
     }
 
     private void handleGroupTaskChange(AffinityRecomputeTask task) {
-        if (task == null || !AffinityRecomputeTaskService.STATUS_PENDING.equals(safeText(task.getStatus()))) {
+        boolean running = task != null && AffinityRecomputeTaskService.STATUS_RUNNING.equals(task.getStatus());
+        if (task == null || (!running && !AffinityRecomputeTaskService.STATUS_PENDING.equals(safeText(task.getStatus())))) {
             metricsService.recordChangeStreamEvent(false);
             return;
         }
-        Instant availableAt = parseInstant(task.getAvailableAtIso());
+        Instant availableAt = parseInstant(running ? task.getLeaseUntilIso() : task.getAvailableAtIso());
+        if (running && availableAt == null) return;
         if (availableAt == null || !availableAt.isAfter(Instant.now())) {
             metricsService.recordChangeStreamEvent(true);
             scheduleImmediateWakeup();
@@ -121,14 +121,30 @@ public class AffinityRecomputeChangeStreamService {
         scheduleFutureWakeup(availableAt);
     }
 
-    void restorePendingWakeups() {
+    Instant restorePendingWakeups() {
         var query = org.springframework.data.mongodb.core.query.Query.query(
                 org.springframework.data.mongodb.core.query.Criteria.where("status")
-                        .is(AffinityRecomputeTaskService.STATUS_PENDING));
-        query.fields().include("baseGroupId").include("status").include("availableAtIso");
+                        .in(AffinityRecomputeTaskService.STATUS_PENDING, AffinityRecomputeTaskService.STATUS_RUNNING));
+        query.fields().include("baseGroupId").include("status").include("availableAtIso").include("leaseUntilIso");
+        // The stream replaces its deadline on each update, including normal completion.
+        Instant now = Instant.now();
+        Instant nextLease = null;
         try (var tasks = mongoTemplate.stream(query, AffinityRecomputeTask.class)) {
-            tasks.forEach(this::handleTaskChange);
+            var rows = tasks.iterator();
+            while (rows.hasNext()) {
+                var task = rows.next();
+                if (AffinityRecomputeTaskService.STATUS_RUNNING.equals(task.getStatus())) {
+                    Instant until = parseInstant(task.getLeaseUntilIso());
+                    if (until == null) continue;
+                    if (until.isAfter(now)) {
+                        if (nextLease == null || until.isBefore(nextLease)) nextLease = until;
+                        continue;
+                    }
+                }
+                handleTaskChange(task);
+            }
         }
+        return nextLease;
     }
 
     private void wakeWorker(String trigger) {
@@ -144,13 +160,16 @@ public class AffinityRecomputeChangeStreamService {
         // actual remaining work schedules another attempt; empty queues sleep.
         var query = org.springframework.data.mongodb.core.query.Query.query(
                 org.springframework.data.mongodb.core.query.Criteria.where("baseGroupId")
-                        .is(JobGroupContext.groupId()).and("status")
-                        .is(AffinityRecomputeTaskService.STATUS_PENDING));
+                        .is(JobGroupContext.groupId()).orOperator(
+                                org.springframework.data.mongodb.core.query.Criteria.where("status")
+                                        .is(AffinityRecomputeTaskService.STATUS_PENDING),
+                                AffinityRecomputeTaskService.expiredLease(Instant.now().toString())));
         query.with(org.springframework.data.domain.Sort.by("availableAtIso")).limit(1);
-        query.fields().include("availableAtIso");
+        query.fields().include("availableAtIso").include("status");
         var next = mongoTemplate.findOne(query, AffinityRecomputeTask.class);
         if (next != null) {
-            Instant due = parseInstant(next.getAvailableAtIso());
+            Instant due = AffinityRecomputeTaskService.STATUS_RUNNING.equals(next.getStatus())
+                    ? null : parseInstant(next.getAvailableAtIso());
             // Bounded retry also covers rejected admission or a transient worker
             // failure without a global database polling loop.
             Instant retry = Instant.now().plus(safeDuration(properties.getChangeStreamReconnectDelay()));

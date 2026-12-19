@@ -82,16 +82,6 @@ func (w AssetLifecycleWork) Replace(ctx context.Context, user bson.M, q dto.Asse
 		return nil, status
 	}
 	var trashed []string
-	for _, row := range rows {
-		id := text(row, "assetId")
-		if retained[id] || text(row, "status") == "T" {
-			continue
-		}
-		if _, _, status := w.applyStatus(ctx, row, owner, false); status != 200 {
-			return trashed, status
-		}
-		trashed = append(trashed, id)
-	}
 	for _, patch := range patches {
 		id := text(patch, "assetId")
 		before := current[id]
@@ -102,6 +92,16 @@ func (w AssetLifecycleWork) Replace(ctx context.Context, user bson.M, q dto.Asse
 		if syncAssetRequestProjection(ctx, db, before, saved) != nil || affinity.AssetRequestsChanged(ctx, db, id, owner) != nil {
 			return trashed, 503
 		}
+	}
+	for _, row := range rows {
+		id := text(row, "assetId")
+		if retained[id] || text(row, "status") == "T" {
+			continue
+		}
+		if _, _, status := w.applyStatus(ctx, row, owner, false); status != 200 {
+			return trashed, status
+		}
+		trashed = append(trashed, id)
 	}
 	if w.Refresh(ctx, db, owner) != nil {
 		return trashed, 503

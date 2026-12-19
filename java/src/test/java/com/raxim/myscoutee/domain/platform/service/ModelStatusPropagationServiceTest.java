@@ -1,6 +1,5 @@
 package com.raxim.myscoutee.domain.platform.service;
 
-import com.raxim.myscoutee.domain.chat.service.ChatAttachmentLifecycleService;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
@@ -27,7 +26,8 @@ import com.raxim.myscoutee.domain.events.repository.ActivityEventsRepository;
 import com.raxim.myscoutee.domain.events.repository.ActivityMembersRepository;
 import com.raxim.myscoutee.domain.assets.repository.AssetsRepository;
 import com.raxim.myscoutee.domain.accounts.repository.UsersRepository;
-import com.raxim.myscoutee.domain.notifications.service.NotificationOutboxService;
+import com.raxim.myscoutee.domain.events.dto.EventLifecycleWorkDto;
+import com.raxim.myscoutee.domain.assets.dto.AssetLifecycleWorkDto;
 
 @org.junit.jupiter.api.Tag("standard")
 class ModelStatusPropagationServiceTest {
@@ -38,7 +38,6 @@ class ModelStatusPropagationServiceTest {
         ActivityMembersRepository membersRepository = mock(ActivityMembersRepository.class);
         AssetsRepository assetsRepository = mock(AssetsRepository.class);
         MongoTemplate mongoTemplate = mock(MongoTemplate.class);
-        NotificationOutboxService notificationOutboxService = mock(NotificationOutboxService.class);
 
         Users blockedUser = user("u1", "blocked", "B");
         Users activeAdmin = user("u2", "public", "A");
@@ -64,10 +63,7 @@ class ModelStatusPropagationServiceTest {
                 com.raxim.myscoutee.domain.events.service.EventTestSupport.ownership(eventsRepository, mongoTemplate),
                 new com.raxim.myscoutee.domain.events.service.MemberDirectoryService(membersRepository, null),
                 com.raxim.myscoutee.domain.assets.service.AssetTestSupport.ownership(assetsRepository, mongoTemplate),
-                com.raxim.myscoutee.domain.assets.service.AssetTestSupport.ownership(assetsRepository, mongoTemplate),
-                mongoTemplate,
-                notificationOutboxService,
-                mock(ChatAttachmentLifecycleService.class));
+                com.raxim.myscoutee.domain.assets.service.AssetTestSupport.ownership(assetsRepository, mongoTemplate));
 
         ModelStatusPropagationService.ModelStatusPropagationOutcome outcome = service.applyForUser("u1");
 
@@ -77,23 +73,31 @@ class ModelStatusPropagationServiceTest {
 
         ArgumentCaptor<Update> eventUpdate = ArgumentCaptor.forClass(Update.class);
         verify(mongoTemplate).updateFirst(any(), eventUpdate.capture(), eq(ActivityEvent.class));
-        assertThat(eventUpdate.getValue().getUpdateObject().toJson()).contains("\"status\": \"UR\"");
-        assertThat(eventUpdate.getValue().getUpdateObject().toJson()).contains("\"statusBeforeSuppression\": \"A\"");
+        assertThat(eventUpdate.getValue().getUpdateObject().get("$set", org.bson.Document.class).toJson()).contains("\"status\": \"UR\"");
+        assertThat(eventUpdate.getValue().getUpdateObject().get("$set", org.bson.Document.class).toJson()).contains("\"statusBeforeSuppression\": \"A\"");
 
         ArgumentCaptor<Update> assetUpdate = ArgumentCaptor.forClass(Update.class);
         verify(mongoTemplate).updateFirst(any(), assetUpdate.capture(), eq(Asset.class));
-        assertThat(assetUpdate.getValue().getUpdateObject().toJson()).contains("\"status\": \"B\"");
-        assertThat(assetUpdate.getValue().getUpdateObject().toJson()).contains("\"statusBeforeSuppression\": \"A\"");
+        assertThat(assetUpdate.getValue().getUpdateObject().get("$set", org.bson.Document.class).toJson()).contains("\"status\": \"B\"");
+        assertThat(assetUpdate.getValue().getUpdateObject().get("$set", org.bson.Document.class).toJson()).contains("\"statusBeforeSuppression\": \"A\"");
 
-        ArgumentCaptor<NotificationOutboxService.NotificationIntent> notification =
-                ArgumentCaptor.forClass(NotificationOutboxService.NotificationIntent.class);
-        verify(notificationOutboxService).enqueue(notification.capture());
-        assertThat(notification.getValue().type()).isEqualTo("event-review");
-        assertThat(notification.getValue().recipientUserIds()).containsExactly("u2");
+        var eventWork = eventUpdate.getValue().getUpdateObject().get("$push", org.bson.Document.class)
+                .get("lifecycleWork", EventLifecycleWorkDto.class);
+        assertThat(eventWork.profileStatus()).isTrue();
+        assertThat(eventWork.revision()).isEqualTo(event.getVersion() + 1);
+        assertThat(eventWork.notification().type()).isEqualTo("event-review");
+        assertThat(eventWork.notification().recipientUserIds()).containsExactly("u2");
+        var assetWork = assetUpdate.getValue().getUpdateObject().get("$push", org.bson.Document.class)
+                .get("lifecycleWork", AssetLifecycleWorkDto.class);
+        assertThat(assetWork.profileStatus()).isTrue();
+        assertThat(assetWork.reason()).isEqualTo("B");
+        assertThat(assetWork.available()).isFalse();
     }
 
-    @Test
-    void activeUserDoesNotRestoreSuppressedFullEvent() {
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.NullSource
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"under-review", "blocked", "rejected"})
+    void activeUserDoesNotRestoreFullEventsOrOverrideModeration(String moderation) {
         UsersRepository usersRepository = mock(UsersRepository.class);
         ActivityEventsRepository eventsRepository = mock(ActivityEventsRepository.class);
         ActivityMembersRepository membersRepository = mock(ActivityMembersRepository.class);
@@ -105,7 +109,15 @@ class ModelStatusPropagationServiceTest {
         event.setStatusBeforeSuppression("H");
         event.setAdmins(List.of("u1"));
         event.setCapacityTotal(2);
-        event.setAcceptedMembers(2);
+        event.setAcceptedMembers(moderation == null ? 2 : 1);
+        Asset asset = asset("asset-doc-1", "asset-1", "u1", "B", "2026-05-09T10:00:00Z");
+        if (moderation != null) {
+            event.setStatus("B");
+            event.setModerationStatus(moderation);
+            asset.setModerationStatus(moderation);
+            assertThat(com.raxim.myscoutee.domain.events.dto.EventOwnershipDto.from(event).moderationStatus())
+                    .isEqualTo(moderation);
+        }
 
         when(usersRepository.findByUserId("u1")).thenReturn(Optional.of(activeUser));
         when(eventsRepository.findByCreatorUserId("u1")).thenReturn(List.of(event));
@@ -113,7 +125,7 @@ class ModelStatusPropagationServiceTest {
         when(membersRepository.findByOwnerTypeAndUserId("event", "u1")).thenReturn(List.of());
         when(membersRepository.findByOwnerTypeAndOwnerIdIn(eq("event"), any())).thenReturn(List.of());
         when(usersRepository.findByUserIdIn(any())).thenReturn(List.of(activeUser));
-        when(assetsRepository.findByOwnerUserId("u1")).thenReturn(List.of());
+        when(assetsRepository.findByOwnerUserId("u1")).thenReturn(moderation == null ? List.of() : List.of(asset));
 
         ModelStatusPropagationService service = new ModelStatusPropagationService(
                 new com.raxim.myscoutee.domain.accounts.service.ProfileDirectoryService(usersRepository, null),
@@ -121,16 +133,14 @@ class ModelStatusPropagationServiceTest {
                 com.raxim.myscoutee.domain.events.service.EventTestSupport.ownership(eventsRepository, mongoTemplate),
                 new com.raxim.myscoutee.domain.events.service.MemberDirectoryService(membersRepository, null),
                 com.raxim.myscoutee.domain.assets.service.AssetTestSupport.ownership(assetsRepository, mongoTemplate),
-                com.raxim.myscoutee.domain.assets.service.AssetTestSupport.ownership(assetsRepository, mongoTemplate),
-                mongoTemplate,
-                mock(NotificationOutboxService.class),
-                mock(ChatAttachmentLifecycleService.class));
+                com.raxim.myscoutee.domain.assets.service.AssetTestSupport.ownership(assetsRepository, mongoTemplate));
 
         ModelStatusPropagationService.ModelStatusPropagationOutcome outcome = service.applyForUser("u1");
 
         assertThat(outcome.eventSourceIds()).containsExactly("event-1");
         assertThat(outcome.hasConflicts()).isFalse();
         verify(mongoTemplate, never()).updateFirst(any(), any(), eq(ActivityEvent.class));
+        verify(mongoTemplate, never()).updateFirst(any(), any(), eq(Asset.class));
     }
 
     @Test
@@ -163,10 +173,7 @@ class ModelStatusPropagationServiceTest {
                 com.raxim.myscoutee.domain.events.service.EventTestSupport.ownership(eventsRepository, mongoTemplate),
                 new com.raxim.myscoutee.domain.events.service.MemberDirectoryService(membersRepository, null),
                 com.raxim.myscoutee.domain.assets.service.AssetTestSupport.ownership(assetsRepository, mongoTemplate),
-                com.raxim.myscoutee.domain.assets.service.AssetTestSupport.ownership(assetsRepository, mongoTemplate),
-                mongoTemplate,
-                mock(NotificationOutboxService.class),
-                mock(ChatAttachmentLifecycleService.class));
+                com.raxim.myscoutee.domain.assets.service.AssetTestSupport.ownership(assetsRepository, mongoTemplate));
 
         ModelStatusPropagationService.ModelStatusPropagationOutcome outcome = service.applyForUser("u1");
 
@@ -174,8 +181,8 @@ class ModelStatusPropagationServiceTest {
 
         ArgumentCaptor<Update> assetUpdate = ArgumentCaptor.forClass(Update.class);
         verify(mongoTemplate).updateFirst(any(), assetUpdate.capture(), eq(Asset.class));
-        assertThat(assetUpdate.getValue().getUpdateObject().toJson()).contains("\"status\": \"UR\"");
-        assertThat(assetUpdate.getValue().getUpdateObject().toJson()).contains("\"statusBeforeSuppression\": \"A\"");
+        assertThat(assetUpdate.getValue().getUpdateObject().get("$set", org.bson.Document.class).toJson()).contains("\"status\": \"UR\"");
+        assertThat(assetUpdate.getValue().getUpdateObject().get("$set", org.bson.Document.class).toJson()).contains("\"statusBeforeSuppression\": \"A\"");
     }
 
     @Test
@@ -209,10 +216,7 @@ class ModelStatusPropagationServiceTest {
                 com.raxim.myscoutee.domain.events.service.EventTestSupport.ownership(eventsRepository, mongoTemplate),
                 new com.raxim.myscoutee.domain.events.service.MemberDirectoryService(membersRepository, null),
                 com.raxim.myscoutee.domain.assets.service.AssetTestSupport.ownership(assetsRepository, mongoTemplate),
-                com.raxim.myscoutee.domain.assets.service.AssetTestSupport.ownership(assetsRepository, mongoTemplate),
-                mongoTemplate,
-                mock(NotificationOutboxService.class),
-                mock(ChatAttachmentLifecycleService.class));
+                com.raxim.myscoutee.domain.assets.service.AssetTestSupport.ownership(assetsRepository, mongoTemplate));
 
         ModelStatusPropagationService.ModelStatusPropagationOutcome outcome = service.applyForUser("u1");
 
@@ -220,8 +224,8 @@ class ModelStatusPropagationServiceTest {
 
         ArgumentCaptor<Update> assetUpdate = ArgumentCaptor.forClass(Update.class);
         verify(mongoTemplate).updateFirst(any(), assetUpdate.capture(), eq(Asset.class));
-        assertThat(assetUpdate.getValue().getUpdateObject().toJson()).contains("\"status\": \"UR\"");
-        assertThat(assetUpdate.getValue().getUpdateObject().toJson()).contains("\"statusBeforeSuppression\": \"A\"");
+        assertThat(assetUpdate.getValue().getUpdateObject().get("$set", org.bson.Document.class).toJson()).contains("\"status\": \"UR\"");
+        assertThat(assetUpdate.getValue().getUpdateObject().get("$set", org.bson.Document.class).toJson()).contains("\"statusBeforeSuppression\": \"A\"");
     }
 
     private Users user(String userId, String profileStatus, String status) {
@@ -234,6 +238,7 @@ class ModelStatusPropagationServiceTest {
 
     private ActivityEvent event(String id, String sourceId, String creatorUserId, String status, String updatedDate) {
         ActivityEvent event = new ActivityEvent();
+        event.setVersion(5L);
         event.setId(id);
         event.setSourceId(sourceId);
         event.setCreatorUserId(creatorUserId);
@@ -245,6 +250,7 @@ class ModelStatusPropagationServiceTest {
 
     private Asset asset(String id, String assetId, String ownerUserId, String status, String updatedDate) {
         Asset asset = new Asset();
+        asset.setVersion(3L);
         asset.setId(id);
         asset.setAssetId(assetId);
         asset.setOwnerUserId(ownerUserId);

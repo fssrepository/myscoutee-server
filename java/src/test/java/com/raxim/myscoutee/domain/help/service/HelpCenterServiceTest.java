@@ -87,7 +87,7 @@ class HelpCenterServiceTest {
             translated.setDocumentType("help");
             translated.setLang(lang);
             translated.setActive(true);
-            when(revisionsRepository.findByBaseGroupIdOrderByVersionDesc(null)).thenReturn(List.of(translated));
+            when(revisionsRepository.findActiveCandidates(org.mockito.ArgumentMatchers.isNull(), any(), any())).thenReturn(List.of(translated));
             var state = service.activeState("help", null, lang + "-" + lang.toUpperCase());
             assertThat(state.activeRevision()).isNotNull();
             assertThat(state.activeRevision().lang()).isEqualTo(lang);

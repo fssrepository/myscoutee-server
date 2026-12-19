@@ -86,10 +86,40 @@ class UserRatesServiceTest {
     }
 
     @Test
+    void syncOnlyWritesTheActorsOwnRatingInAMixedBatch() {
+        var existing = singleRate("other-rate", "u2", "u3", 9);
+        existing.setSyncKey("other-key");
+        var service = syncService("u1", Map.of(
+                "u1", user("u1", "First", List.of()),
+                "u2", user("u2", "Second", List.of()),
+                "u3", user("u3", "Third", List.of())), List.of());
+        when(userRatesRepository.findBySyncKey(anyString())).thenAnswer(invocation ->
+                "other-key".equals(invocation.getArgument(0)) ? Optional.of(existing) : Optional.empty());
+
+        var response = service.sync(new UserRatesSyncRequestDto(List.of(
+                rating("foreign-owner", "u2", "u1"),
+                rating("other-key", "u1", "u2"),
+                rating("own-key", "u1", "u3"))));
+
+        assertThat(response.failedRateIds()).containsExactly("foreign-owner", "other-key");
+        assertThat(response.syncedRateIds()).containsExactly("own-key");
+        assertThat(savedRates()).extracting(UserRate::getSyncKey).containsExactly("own-key");
+        assertThat(existing.getOwnerUserId()).isEqualTo("u2");
+        assertThat(existing.getRelatedUserId()).isEqualTo("u3");
+        verify(homeUserProfileService).resolveRatingSession(null);
+    }
+
+    private UserRateRecordDto rating(String key, String owner, String target) {
+        return new UserRateRecordDto(key, owner, target, 7, "single", "2026-05-08T10:00:00Z",
+                "2026-05-08T10:01:00Z", owner, null, "given", null, null, null,
+                7, 0, "Mingle", "2026-05-08T10:00:00Z", null, null);
+    }
+
+    @Test
     void syncEnqueuesSingleRatingForRelatedUserAfterPersistence() {
         Users owner = user("u1", "Owner", List.of("music"));
         Users related = user("u2", "Related", List.of("music"));
-        UserRatesService service = syncService(Map.of("u1", owner, "u2", related), List.of());
+        UserRatesService service = syncService("u1", Map.of("u1", owner, "u2", related), List.of());
         when(userRatesRepository.findBySyncKey("sync-notification-single")).thenReturn(Optional.empty());
 
         service.sync(new UserRatesSyncRequestDto(List.of(new UserRateRecordDto(
@@ -138,7 +168,7 @@ class UserRatesServiceTest {
         Users owner = user("owner", "Owner", List.of("music"));
         Users first = user("u1", "First", List.of("music"));
         Users second = user("u2", "Second", List.of("music"));
-        UserRatesService service = syncService(
+        UserRatesService service = syncService("owner",
                 Map.of("owner", owner, "u1", first, "u2", second),
                 List.of());
         when(userRatesRepository.findBySyncKey("sync-notification-pair")).thenReturn(Optional.empty());
@@ -182,7 +212,7 @@ class UserRatesServiceTest {
         Users related = user("u2", "Related", List.of("music"));
         UserRate existing = singleRate("stored-rate-id", "u1", "u2", 8);
         existing.setSyncKey("sync-notification-retry");
-        UserRatesService service = syncService(Map.of("u1", owner, "u2", related), List.of());
+        UserRatesService service = syncService("u1", Map.of("u1", owner, "u2", related), List.of());
         when(userRatesRepository.findBySyncKey("sync-notification-retry")).thenReturn(Optional.of(existing));
         when(userRatesRepository.findByOwnerUserIdAndMode("u1", "single")).thenReturn(List.of(existing));
 
@@ -275,7 +305,7 @@ class UserRatesServiceTest {
         existing.setMet(true);
         existing.setMetEventId("event-1");
         existing.setEventName("Mingle");
-        UserRatesService service = syncService(Map.of("u1", first, "u2", second), List.of(existing));
+        UserRatesService service = syncService("u2", Map.of("u1", first, "u2", second), List.of(existing));
         when(userRatesRepository.findBySyncKey("event-met-rate")).thenReturn(Optional.of(existing));
         when(mongoTemplate.getCollection("userFriendships")).thenReturn(friendshipCollection);
         List<WriteModel<Document>> writes = new ArrayList<>();
@@ -380,7 +410,7 @@ class UserRatesServiceTest {
         existing.setScoreReceived(0);
         existing.setMet(true);
         existing.setMetEventId("event-1");
-        UserRatesService service = syncService(Map.of("u1", first, "u2", second), List.of(existing));
+        UserRatesService service = syncService("u2", Map.of("u1", first, "u2", second), List.of(existing));
         when(userRatesRepository.findBySyncKey("meeting")).thenReturn(Optional.of(existing));
         when(mongoTemplate.getCollection("userFriendships")).thenReturn(friendshipCollection);
         // The second viewer submits an old, empty Met card after the first has rated.
@@ -418,7 +448,7 @@ class UserRatesServiceTest {
                 "u2", related);
         UserRate reciprocal = singleRate("reciprocal", "u2", "u1", 1);
 
-        UserRatesService service = syncService(usersById, List.of(reciprocal));
+        UserRatesService service = syncService("u1", usersById, List.of(reciprocal));
         when(userRatesRepository.findBySyncKey("sync-single")).thenReturn(Optional.empty());
 
         UserRatesSyncResponseDto response = service.sync(new UserRatesSyncRequestDto(List.of(new UserRateRecordDto(
@@ -464,7 +494,7 @@ class UserRatesServiceTest {
         existing.setCreatedDate("2026-05-01T09:00:00Z");
         existing.setCreatedUser("u1");
 
-        UserRatesService service = syncService(Map.of("u1", owner, "u2", related), List.of());
+        UserRatesService service = syncService("u1", Map.of("u1", owner, "u2", related), List.of());
         when(userRatesRepository.findBySyncKey("new-client-sync-key")).thenReturn(Optional.empty());
         when(userRatesRepository.findByOwnerUserIdAndMode("u1", "single")).thenReturn(List.of(existing));
 
@@ -506,7 +536,7 @@ class UserRatesServiceTest {
         UserRate staleSyncKey = singleRate("stale-sync-rate-id", "u1", "u3", 2);
         staleSyncKey.setSyncKey("reused-client-key");
 
-        UserRatesService service = syncService(
+        UserRatesService service = syncService("u1",
                 Map.of("u1", owner, "u2", related, "u3", staleTarget),
                 List.of());
         when(userRatesRepository.findBySyncKey("reused-client-key")).thenReturn(Optional.of(staleSyncKey));
@@ -553,7 +583,7 @@ class UserRatesServiceTest {
                 "u2", second,
                 "u3", third);
 
-        UserRatesService service = syncService(usersById, List.of());
+        UserRatesService service = syncService("owner", usersById, List.of());
         when(userRatesRepository.findBySyncKey(anyString())).thenReturn(Optional.empty());
 
         service.sync(new UserRatesSyncRequestDto(List.of(
@@ -641,7 +671,7 @@ class UserRatesServiceTest {
         Users first = user("u1", "First", List.of("music"));
         Users second = user("u2", "Second", List.of("music"));
         UserRate projectedRate = pairRate("projected", "owner", "u1", "u2", 8, "separated-friends");
-        UserRatesService service = syncService(
+        UserRatesService service = syncService("owner",
                 Map.of("owner", owner, "u1", first, "u2", second),
                 List.of());
         when(userRatesRepository.findBySyncKey("sync-pair")).thenReturn(Optional.empty());
@@ -914,7 +944,7 @@ class UserRatesServiceTest {
         assertThat(selected.items().getFirst().campaignId()).isEqualTo("campaign-a");
     }
 
-    private UserRatesService syncService(Map<String, Users> usersById, List<UserRate> contextRates) {
+    private UserRatesService syncService(String actorId, Map<String, Users> usersById, List<UserRate> contextRates) {
         AffinityConfig config = AffinityConfig.defaults();
         config.setProfileRules(List.of());
         config.setImpressionRules(List.of());
@@ -922,7 +952,7 @@ class UserRatesServiceTest {
         when(userRatesRepository.findRelevantByUserIds(anyList())).thenReturn(contextRates);
         when(userExperienceProfilesRepository.findByUserIdIn(anyCollection())).thenReturn(List.of());
         when(mongoTemplate.bulkOps(BulkOperations.BulkMode.ORDERED, UserRate.class)).thenReturn(rateWrites);
-        stubUsers(usersById);
+        stubUsers(usersById, actorId);
         AffinityCalculationService affinityCalculationService = new AffinityCalculationService(
                 affinityConfigsRepository,
                 new com.raxim.myscoutee.domain.accounts.service.ProfileDirectoryService(usersRepository, null),
@@ -946,7 +976,7 @@ class UserRatesServiceTest {
             Users user = invocation.getArgument(0);
             return user != null && !"blocked".equals(user.getProfileStatus()) && !"inactive".equals(user.getProfileStatus());
         });
-        stubUsers(usersById);
+        stubUsers(usersById, null);
         return campaignAware(new UserRatesService(
                 userRatesRepository,
                 ratingProfiles(),
@@ -961,10 +991,10 @@ class UserRatesServiceTest {
                 adminTelemetryService, org.mockito.Mockito.mock(com.raxim.myscoutee.domain.accounts.service.OrganizerFollowingService.class)), mongoTemplate);
     }
 
-    private void stubUsers(Map<String, Users> usersById) {
-        lenient().when(homeUserProfileService.resolveRatingSession(org.mockito.ArgumentMatchers.nullable(String.class))).thenCallRealMethod();
-        when(homeUserProfileService.resolveCurrentUser(anyString())).thenAnswer(invocation ->
-                usersById.get(invocation.getArgument(0)));
+    private void stubUsers(Map<String, Users> usersById, String actorId) {
+        lenient().doCallRealMethod().when(homeUserProfileService).resolveRatingSession(org.mockito.ArgumentMatchers.nullable(String.class));
+        when(homeUserProfileService.resolveCurrentUser(org.mockito.ArgumentMatchers.nullable(String.class))).thenAnswer(invocation ->
+                usersById.get(actorId == null ? invocation.getArgument(0) : actorId));
         lenient().when(usersRepository.findByUserId(anyString())).thenAnswer(invocation ->
                 Optional.ofNullable(usersById.get(invocation.getArgument(0))));
         when(usersRepository.findByUserIdIn(anyCollection())).thenAnswer(invocation -> {

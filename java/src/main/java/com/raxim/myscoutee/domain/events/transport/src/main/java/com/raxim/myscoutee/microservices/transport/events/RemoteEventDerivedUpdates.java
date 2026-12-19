@@ -3,6 +3,7 @@ package com.raxim.myscoutee.microservices.transport.events;
 import java.net.URI;
 import java.time.Duration;
 import com.raxim.myscoutee.domain.events.api.EventDerivedUpdates;
+import com.raxim.myscoutee.domain.notifications.api.NotificationDelivery.NotificationIntent;
 import com.raxim.myscoutee.domain.events.dto.EventVersionDto;
 import com.raxim.myscoutee.microservices.transport.common.RemoteReadTransport;
 import io.micrometer.core.instrument.MeterRegistry;
@@ -20,8 +21,8 @@ public final class RemoteEventDerivedUpdates extends RemoteReadTransport impleme
         var command = new EventDerivedUpdatesProtocol.AffinityCommand(version, affinity, boost);
         return send(EventDerivedUpdatesProtocol.AFFINITY, command, EventDerivedUpdatesProtocol.valid(command));
     }
-    @Override public boolean updateStatusVersionIfCurrent(EventVersionDto version, String status, String previousStatus) {
-        var command = new EventDerivedUpdatesProtocol.StatusCommand(version, status, previousStatus);
+    @Override public boolean updateStatusVersionIfCurrent(EventVersionDto version, String status, String previousStatus, Long expectedVersion, NotificationIntent notification) {
+        var command = new EventDerivedUpdatesProtocol.StatusCommand(version, status, previousStatus, expectedVersion, notification);
         return send(EventDerivedUpdatesProtocol.STATUS, command, EventDerivedUpdatesProtocol.valid(command));
     }
     private boolean send(String path, Object command, boolean valid) {

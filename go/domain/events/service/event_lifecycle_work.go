@@ -5,6 +5,8 @@ import (
 	"errors"
 	"github.com/fssrepository/myscoutee-base/server/go/common/util"
 	accounts "github.com/fssrepository/myscoutee-base/server/go/domain/accounts/service"
+	notify "github.com/fssrepository/myscoutee-base/server/go/domain/notifications/api"
+	jobs "github.com/fssrepository/myscoutee-base/server/go/domain/notifications/service"
 	"github.com/fssrepository/myscoutee-server/go/common/delivery/lifecycle"
 	access "github.com/fssrepository/myscoutee-server/go/domain/access/security"
 	"github.com/fssrepository/myscoutee-server/go/domain/events/document"
@@ -20,6 +22,7 @@ import (
 
 // These effects also consume event data. Inject their existing services to avoid cyclic package imports.
 type EventLifecycleWork struct {
+	Outbox    *jobs.Outbox
 	Reminders func(context.Context, *mongo.Database, bson.M, string) error
 	Project   func(context.Context, *mongo.Database, string, string, int64, bool, string) error
 	Schedule  func(context.Context, *mongo.Database, string, bson.M) error
@@ -41,20 +44,43 @@ func (w EventLifecycleWork) Deliver(ctx context.Context, db *mongo.Database, eve
 		if key == "" {
 			return errors.New("missing lifecycle delivery id")
 		}
+		// Profile changes are delivered by the database's configured worker.
+		profile := work["profileStatus"] == true
+		if profile && w.Outbox == nil {
+			continue
+		}
 		revision := eventRevision(work["revision"])
 		if err := w.Project(ctx, db, "event", source, revision, work["available"] == true, field(work, "attachmentReason")); err != nil {
 			return err
 		}
-		if field(work, "notificationReason") != "" {
-			if err := w.Schedule(ctx, db, source, work); err != nil {
+		if profile {
+			if raw := work["notification"]; raw != nil {
+				data, err := bson.Marshal(raw)
+				if err != nil {
+					return err
+				}
+				var notice notify.NotificationIntent
+				if err = bson.Unmarshal(data, &notice); err != nil {
+					return err
+				}
+				box := *w.Outbox
+				box.Group = field(event, "workspaceGroupId")
+				if _, err = box.EnqueueOnce(ctx, "event-lifecycle:"+key, notice); err != nil {
+					return err
+				}
+			}
+		} else {
+			if field(work, "notificationReason") != "" {
+				if err := w.Schedule(ctx, db, source, work); err != nil {
+					return err
+				}
+			}
+			if err := w.Enqueue(ctx, db, source, field(work, "actor")); err != nil {
 				return err
 			}
-		}
-		if err := w.Enqueue(ctx, db, source, field(work, "actor")); err != nil {
-			return err
-		}
-		if err := w.Refresh(ctx, db, source); err != nil {
-			return err
+			if err := w.Refresh(ctx, db, source); err != nil {
+				return err
+			}
 		}
 		err := lifecycle.Complete(ctx, db.Collection("events"), event["_id"], key)
 		if err != nil {
@@ -65,7 +91,7 @@ func (w EventLifecycleWork) Deliver(ctx context.Context, db *mongo.Database, eve
 }
 
 func (w EventLifecycleWork) Recovery() lifecycle.Recovery {
-	return lifecycle.Recovery{Name: "EventLifecycleWork", Collection: "events", Projection: bson.M{"sourceId": 1, "lifecycleWork": 1}, Deliver: w.Deliver}
+	return lifecycle.Recovery{Name: "EventLifecycleWork", Collection: "events", Projection: bson.M{"sourceId": 1, "workspaceGroupId": 1, "lifecycleWork": 1}, Deliver: w.Deliver}
 }
 
 type lifecyclePlan struct {

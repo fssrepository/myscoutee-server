@@ -13,6 +13,7 @@ use mongodb::{
     bson::{Bson, Document, doc},
     error::Result as DbResult,
 };
+use myscoutee_base::common::distinct_ids;
 use myscoutee_base::{
     common::mongo_id,
     domain::accounts::{count, profile_strings},
@@ -613,39 +614,77 @@ fn player_status(states: &Players, id: &str, group: &str) -> &'static str {
     }
     states.get(id).map_or("A", |p| p.state)
 }
+#[derive(Clone, Copy)]
+pub(super) enum BoardView<'a> {
+    Viewer(&'a Document),
+    Tournament,
+    Audience,
+}
+
+pub(super) async fn stage_event_members(db: &Database, owner: &str) -> DbResult<Vec<String>> {
+    let events = load_owner_rosters(db, "event", vec![owner.to_owned()]).await?;
+    Ok(distinct_ids(
+        events
+            .get(owner)
+            .into_iter()
+            .flatten()
+            .filter(|row| status(row) == "accepted")
+            .map(|row| text(row, "userId")),
+    ))
+}
+
 impl GroupRosters {
     async fn leaderboard_members(
         self,
         db: &Database,
-        user: &Document,
+        view: BoardView<'_>,
         owner: &str,
         sub: &str,
         groups: &[Group],
     ) -> DbResult<(Rosters, HashMap<String, Document>)> {
         let mut selected = Rosters::new();
+        let mut eligible: Option<HashSet<String>> = None;
         let mut ids = HashSet::new();
         for g in groups {
             let room = room_owner(owner, sub, &g.id);
             let members = if let Some(rows) = self.rooms.get(&room) {
-                if !member_access(db, user, &room, owner, sub, false).await? {
-                    continue;
+                if let BoardView::Viewer(user) = view {
+                    if !member_access(db, user, &room, owner, sub, false).await? {
+                        continue;
+                    }
                 }
-                rows
+                rows.clone()
+            } else if let Some(rows) = self.groups.get(&group_owner(owner, sub, &g.id)) {
+                rows.clone()
+            } else if let Some(rows) = self.groups.get(&g.id) {
+                if matches!(view, BoardView::Viewer(_)) {
+                    rows.clone()
+                } else {
+                    if eligible.is_none() {
+                        eligible =
+                            Some(stage_event_members(db, owner).await?.into_iter().collect());
+                    }
+                    rows.iter()
+                        .filter(|m| {
+                            eligible
+                                .as_ref()
+                                .is_some_and(|ids| ids.contains(text(m, "userId")))
+                        })
+                        .cloned()
+                        .collect()
+                }
             } else {
-                // Retain canonical history even if every membership is now removed.
-                let key = group_owner(owner, sub, &g.id);
-                let Some(rows) = self.groups.get(&key).or_else(|| self.groups.get(&g.id)) else {
-                    continue;
-                };
-                rows
+                continue;
             };
-            ids.extend(
-                members
-                    .iter()
-                    .map(|m| text(m, "userId").to_owned())
-                    .filter(|s| !s.is_empty()),
-            );
-            selected.insert(g.id.clone(), members.clone());
+            if !matches!(view, BoardView::Audience) {
+                ids.extend(
+                    members
+                        .iter()
+                        .map(|m| text(m, "userId").to_owned())
+                        .filter(|s| !s.is_empty()),
+                );
+            }
+            selected.insert(g.id.clone(), members);
         }
         let mut users = HashMap::new();
         if !ids.is_empty() {
@@ -878,6 +917,15 @@ pub async fn leaderboard(
     owner: &str,
     sub: &str,
 ) -> DbResult<EventLeaderboardState> {
+    read_leaderboard(db, owner, sub, BoardView::Viewer(user)).await
+}
+
+pub(super) async fn read_leaderboard(
+    db: &Database,
+    owner: &str,
+    sub: &str,
+    view: BoardView<'_>,
+) -> DbResult<EventLeaderboardState> {
     let mut result = EventLeaderboardState {
         event_id: owner.into(),
         sub_event_id: sub.into(),
@@ -897,18 +945,23 @@ pub async fn leaderboard(
     if resolved.groups.is_empty() {
         return Ok(result);
     }
-    let mut entries = db
-        .collection::<Document>("eventLeaderboardEntries")
-        .find(doc! {"eventId":owner,"subEventId":sub})
-        .await?;
     let mut by_id = HashMap::<String, Vec<Document>>::new();
-    while let Some(e) = entries.try_next().await? {
-        by_id.entry(text(&e, "groupId").into()).or_default().push(e);
+    if !matches!(view, BoardView::Audience) {
+        let mut entries = db
+            .collection::<Document>("eventLeaderboardEntries")
+            .find(doc! {"eventId":owner,"subEventId":sub})
+            .await?;
+        while let Some(e) = entries.try_next().await? {
+            by_id.entry(text(&e, "groupId").into()).or_default().push(e);
+        }
     }
     let rosters = load_group_rosters(db, owner, sub, &resolved.groups, true).await?;
     let (members, users) = rosters
-        .leaderboard_members(db, user, owner, sub, &resolved.groups)
+        .leaderboard_members(db, view, owner, sub, &resolved.groups)
         .await?;
+    if matches!(view, BoardView::Tournament) && members.values().all(Vec::is_empty) {
+        return Ok(result);
+    }
     for group in resolved.groups {
         let id = group.id;
         let entries = by_id.remove(&id).unwrap_or_default();
@@ -920,16 +973,29 @@ pub async fn leaderboard(
         };
         let (accepted, states) =
             ranking_players(members.get(&id).map_or(&[], Vec::as_slice), &users);
-        g.members = fill_seats(&accepted, &id, group.capacity_max, &entries);
+        if matches!(view, BoardView::Audience) {
+            if members.get(&id).is_some_and(|rows| !rows.is_empty()) {
+                g.members = accepted;
+                result.groups.push(g);
+            }
+            continue;
+        }
+        let seats = fill_seats(&accepted, &id, group.capacity_max, &[]);
+        g.members = if matches!(view, BoardView::Viewer(_)) {
+            fill_seats(&accepted, &id, group.capacity_max, &entries)
+        } else {
+            accepted
+        };
         g.member_count = g.members.len() as i32;
         load_scores(&mut g, &entries);
-        generate(
-            &mut g,
-            &fill_seats(&accepted, &id, group.capacity_max, &[]),
-            &result.leaderboard_type,
-        );
+        generate(&mut g, &seats, &result.leaderboard_type);
         g.advancing_member_ids
             .retain(|uid| player_status(&states, uid, &id) == "A");
+        if matches!(view, BoardView::Tournament) {
+            let accepted: HashSet<_> = g.members.iter().map(|m| m.member_id.as_str()).collect();
+            g.advancing_member_ids
+                .retain(|uid| accepted.contains(uid.as_str()));
+        }
         append_former_players(&mut g, &states);
         position_standings(&mut g);
         result.groups.push(g);

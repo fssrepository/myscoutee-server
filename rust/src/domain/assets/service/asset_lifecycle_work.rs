@@ -25,6 +25,8 @@ use tokio::time::Instant;
 #[derive(serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct AssetEffect {
+    #[serde(default)]
+    profile_status: bool,
     id: String,
     revision: i64,
     actor: String,
@@ -34,6 +36,8 @@ struct AssetEffect {
     #[serde(skip_serializing_if = "Option::is_none")]
     notification: Option<NotificationIntent>,
     counter_users: Vec<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    previous_owner_user_id: Option<String>,
 }
 
 pub(super) fn prepare_asset_effect(
@@ -52,6 +56,7 @@ pub(super) fn prepare_asset_effect(
         return Err(Error::custom("asset lifecycle delivery pending"));
     }
     let work = AssetEffect {
+        profile_status: false,
         id: uuid::Uuid::new_v4().to_string(),
         revision: lifecycle::next_version(asset),
         actor: actor.into(),
@@ -59,6 +64,13 @@ pub(super) fn prepare_asset_effect(
         reason: reason.map(str::to_owned),
         notification,
         counter_users: distinct_ids(users.iter().copied()),
+        previous_owner_user_id: if text(patch, "ownerUserId") == actor
+            && actor != text(asset, "ownerUserId")
+        {
+            optional(text(asset, "ownerUserId")).map(str::to_owned)
+        } else {
+            None
+        },
     };
     pending.push(bson::to_bson(&work)?);
     patch.insert("lifecycleWork", pending);
@@ -81,6 +93,14 @@ pub async fn deliver(db: &Database, asset: &Document, outbox: &Outbox<'_>) -> Re
         if work.id.is_empty() {
             return Err(Error::custom("missing asset lifecycle delivery id"));
         }
+        if let Some(previous) = work.previous_owner_user_id {
+            db.collection::<Document>("assetRequests")
+                .update_many(
+                    doc! {"assetId":id,"ownerUserId":previous},
+                    doc! {"$set":{"ownerUserId":&work.actor}},
+                )
+                .await?;
+        }
         project_attachment(
             db,
             "asset",
@@ -96,7 +116,9 @@ pub async fn deliver(db: &Database, asset: &Document, outbox: &Outbox<'_>) -> Re
                 .await
                 .map_err(|e| Error::custom(e.to_string()))?;
         }
-        asset_requests_changed(db, id, &work.actor).await?;
+        if !work.profile_status {
+            asset_requests_changed(db, id, &work.actor).await?;
+        }
         for uid in &work.counter_users {
             refresh_asset_counters(db, uid).await?;
         }

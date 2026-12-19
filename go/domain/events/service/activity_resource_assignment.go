@@ -165,11 +165,18 @@ func (c ResourceChanges) Replace(ctx context.Context, user bson.M, q dto.Activit
 	maps.DeleteFunc(supplies, func(id string, _ any) bool { return !eligible[id] })
 	record["supplyContributionEntriesByAssetId"] = supplies
 	before := resourceMap(previous, "assetAssignmentIds")
-	ended := []string{}
-	for _, item := range removedAssignments(record, before) {
+	removed, valid := assignmentRemovals(record, before, previous)
+	if !valid {
+		return nil, 409
+	}
+	changes, valid := supplyChanges(previous, record)
+	if !valid {
+		return nil, 409
+	}
+	ended := make([]string, 0, len(removed))
+	for _, item := range removed {
 		id, kind := item[0], item[1]
-		setting := resourceMap(resourceMap(resourceMap(previous, "assetSettingsByType"), kind), id)
-		if cmp.Or(field(setting, "addedByUserId"), target) != actor {
+		if resourceManager(previous, kind, id) != actor {
 			return nil, 403
 		}
 		ended = append(ended, id)
@@ -209,10 +216,10 @@ func (c ResourceChanges) Replace(ctx context.Context, user bson.M, q dto.Activit
 	if err != nil {
 		return nil, 503
 	}
-	if err = notifySupplies(ctx, c.DB, c.Outbox, previous, record, actor, titles); err != nil {
+	if err = notifySupplies(ctx, c.DB, c.Outbox, changes, record, actor, titles); err != nil {
 		return nil, 503
 	}
-	if err = notifyAssignmentRemovals(ctx, c.DB, c.Outbox, record, before, actor, now); err != nil {
+	if err = notifyRemovedAssets(ctx, c.DB, c.Outbox, record, removed, actor, now); err != nil {
 		return nil, 503
 	}
 	if len(ended) > 0 {
@@ -236,7 +243,7 @@ type supplyNotice struct {
 	quantity                          int
 }
 
-func supplyChanges(before, after bson.M) []supplyNotice {
+func supplyChanges(before, after bson.M) ([]supplyNotice, bool) {
 	changes := []supplyNotice{}
 	old := accounts.ProfileStrings(resourceMap(before, "assetAssignmentIds")["Supplies"])
 	for _, id := range accounts.ProfileStrings(resourceMap(after, "assetAssignmentIds")["Supplies"]) {
@@ -244,13 +251,13 @@ func supplyChanges(before, after bson.M) []supplyNotice {
 			changes = append(changes, supplyNotice{asset: id})
 		}
 	}
-	diff := func(from, to bson.M, action string) {
+	diff := func(from, to bson.M, action string) bool {
 		for asset, raw := range resourceMap(to, "supplyContributionEntriesByAssetId") {
 			oldEntries, _ := resourceMap(from, "supplyContributionEntriesByAssetId")[asset].(bson.A)
-			previous := map[string]bool{}
+			previous := make(map[string]string, len(oldEntries))
 			for _, v := range oldEntries {
 				if row, ok := v.(bson.M); ok {
-					previous[cmp.Or(field(row, "id"), memberID(row))] = true
+					previous[cmp.Or(field(row, "id"), memberID(row))] = field(row, "userId")
 				}
 			}
 			entries, _ := raw.(bson.A)
@@ -260,19 +267,22 @@ func supplyChanges(before, after bson.M) []supplyNotice {
 					continue
 				}
 				item := mapper.ResourceContribution(row)
-				if item.ID != "" && item.Quantity > 0 && !previous[item.ID] {
+				if prior, found := previous[item.ID]; found {
+					if prior != item.UserID {
+						return false
+					}
+				} else if item.ID != "" && item.Quantity > 0 {
 					changes = append(changes, supplyNotice{asset: asset, entry: item.ID, contributor: item.UserID, action: action, quantity: item.Quantity})
 				}
 			}
 		}
+		return true
 	}
-	diff(before, after, "added")
-	diff(after, before, "removed")
-	return changes
+	valid := diff(before, after, "added") && diff(after, before, "removed")
+	return changes, valid
 }
 
-func notifySupplies(ctx context.Context, db *mongo.Database, outbox notify.NotificationDelivery, before, after bson.M, actor string, titles map[string]string) error {
-	changes := supplyChanges(before, after)
+func notifySupplies(ctx context.Context, db *mongo.Database, outbox notify.NotificationDelivery, changes []supplyNotice, after bson.M, actor string, titles map[string]string) error {
 	if len(changes) == 0 {
 		return nil
 	}

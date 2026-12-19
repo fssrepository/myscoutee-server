@@ -142,17 +142,23 @@ class AffinityRecomputeChangeStreamServiceTest {
         var service = new AffinityRecomputeChangeStreamService(mongo, worker, properties, new AffinityRecomputeMetricsService(), null);
         var pending = task(AffinityRecomputeTaskService.STATUS_PENDING, Instant.now().minusSeconds(1));
         pending.setBaseGroupId("reconnect-workspace");
+        var expired = task(AffinityRecomputeTaskService.STATUS_RUNNING, Instant.now().plusSeconds(120));
+        expired.setBaseGroupId("reconnect-workspace");
+        expired.setLeaseUntilIso(Instant.now().minusSeconds(1).toString());
+        var active = task(AffinityRecomputeTaskService.STATUS_RUNNING, Instant.now().minusSeconds(1));
+        Instant deadline = Instant.now().plusSeconds(60);
+        active.setLeaseUntilIso(deadline.toString());
         org.mockito.Mockito.when(mongo.stream(org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.eq(AffinityRecomputeTask.class)))
-                .thenAnswer(ignored -> java.util.stream.Stream.of(pending));
+                .thenReturn(java.util.stream.Stream.of(pending, active), java.util.stream.Stream.of(expired));
         var observed = new java.util.concurrent.LinkedBlockingQueue<String>();
         doAnswer(ignored -> { observed.add(com.raxim.myscoutee.common.config.mongo.MongoSessionModeContext.currentMode()
                     + ":" + JobGroupContext.groupId()); return 0; }).when(worker).wakeDueTasks("change-stream");
         var previous = com.raxim.myscoutee.common.config.mongo.MongoSessionModeContext.currentMode();
         try {
             com.raxim.myscoutee.common.config.mongo.MongoSessionModeContext.set(com.raxim.myscoutee.common.config.mongo.MongoSessionMode.DEMO);
-            service.restorePendingWakeups();
+            assertThat(service.restorePendingWakeups()).isEqualTo(deadline);
             assertThat(observed.poll(1, TimeUnit.SECONDS)).isEqualTo("DEMO:reconnect-workspace");
-            service.restorePendingWakeups();
+            assertThat(service.restorePendingWakeups()).isNull();
             assertThat(observed.poll(1, TimeUnit.SECONDS)).isEqualTo("DEMO:reconnect-workspace");
             verify(mongo, org.mockito.Mockito.times(2)).stream(org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.eq(AffinityRecomputeTask.class));
         } finally {

@@ -128,6 +128,7 @@ class EventCounterExpiryServiceTest {
         ActivityEvent liveCanonical = event("live-event", "host", "canonical", futureStart, futureEnd, false);
         liveCanonical.setAcceptedMemberUserIds(List.of("member"));
 
+        ActivityEvent removedEvent = event("removed-event", "host", "removed", futureStart, futureEnd, false);
         ActivityMember sourceMember = member("past-event", "member", "accepted");
         ActivityMember pastMembership = member("past-event", "member", "accepted");
         ActivityMember liveMembership = member("live-event", "member", "accepted");
@@ -139,11 +140,12 @@ class EventCounterExpiryServiceTest {
                 .thenReturn(List.of())
                 .thenReturn(List.of(dueEvent, pastMemberEvent))
                 .thenReturn(List.of(pastMemberEvent, liveMemberEvent, liveInvitation, pastInvitation))
-                .thenReturn(List.of(dueEvent, liveCanonical, liveInvitation));
+                .thenReturn(List.of(dueEvent, liveCanonical, liveInvitation, removedEvent));
         when(activityMembersRepository.findByOwnerTypeAndOwnerIdIn(eq("event"), any()))
                 .thenReturn(List.of(sourceMember));
         when(mongoTemplate.find(any(Query.class), eq(ActivityMember.class)))
-                .thenReturn(List.of(pastMembership, liveMembership, liveInvitationMembership));
+                .thenReturn(List.of(pastMembership, liveMembership, liveInvitationMembership,
+                        member("removed-event", "member", "removed")));
 
         Users member = new Users();
         member.setUserId("member");

@@ -65,16 +65,50 @@ async fn next_delivery(db: &Database) -> Result<Option<OffsetDateTime>> {
         .transpose()
 }
 
+// Treat a stale send as ambiguous even when no other messages are pending.
+async fn interrupted_deadline(db: &Database, now: OffsetDateTime) -> Result<Option<Instant>> {
+    let queue = db.collection::<Document>("emailOutbox");
+    let Some(item) = queue
+        .find_one(doc! {"status":"SENDING"})
+        .projection(doc! {"updatedDate":1})
+        .sort(doc! {"updatedDate":1})
+        .await?
+    else {
+        return Ok(None);
+    };
+    let timeout = Duration::minutes(2);
+    let stale = if let Some(start) = parse_exact_instant(text(&item, "updatedDate")) {
+        let at = start + timeout;
+        if at > now {
+            return Ok(Some(Instant::now() + (at - now).unsigned_abs()));
+        }
+        doc! {"status":"SENDING","updatedDate":{"$lte":iso(now-timeout)}}
+    } else {
+        doc! {"status":"SENDING","updatedDate":item.get("updatedDate")}
+    };
+    queue
+        .update_many(
+            stale,
+            doc! {"$set":{"status":"UNKNOWN","updatedDate":iso(now),"updatedUser":ACTOR}},
+        )
+        .await?;
+    Ok(Some(Instant::now() + timeout.unsigned_abs()))
+}
+
 pub async fn run(
     registry: &Arc<NotificationRuleRegistry>,
     labels: Cache,
 ) -> Result<Option<Instant>> {
-    let Some(first) = next_delivery(&registry.db).await? else {
-        return Ok(None);
-    };
     let now = OffsetDateTime::now_utc();
+    let recovery = interrupted_deadline(&registry.db, now).await?;
+    let Some(first) = next_delivery(&registry.db).await? else {
+        return Ok(recovery);
+    };
     if first > now {
-        return Ok(Some(Instant::now() + (first - now).unsigned_abs()));
+        return Ok(recovery
+            .into_iter()
+            .chain([Instant::now() + (first - now).unsigned_abs()])
+            .min());
     }
     let batch = env_or("EMAIL_PROMOTIONS_DELIVERY_BATCH_SIZE", "25")
         .parse::<i32>()
@@ -115,12 +149,17 @@ pub async fn run(
         )
         .await?;
     }
-    Ok(next_delivery(&registry.db).await?.map(|at| {
-        Instant::now()
-            + (at - OffsetDateTime::now_utc())
-                .max(Duration::minutes(1))
-                .unsigned_abs()
-    }))
+    Ok(next_delivery(&registry.db)
+        .await?
+        .map(|at| {
+            Instant::now()
+                + (at - OffsetDateTime::now_utc())
+                    .max(Duration::minutes(1))
+                    .unsigned_abs()
+        })
+        .into_iter()
+        .chain(recovery)
+        .min())
 }
 
 async fn send_pending(job: &JobRule, delivery: &Delivery, batch: i32, failure: &str) -> Result<()> {
@@ -135,7 +174,8 @@ async fn send_pending(job: &JobRule, delivery: &Delivery, batch: i32, failure: &
     while let Some(row) = rows.try_next().await? {
         let id = row.get("_id");
         due.insert("_id", id);
-        let claim = doc! {"$set":{"status":"SENDING","updatedDate":iso(OffsetDateTime::now_utc()),"updatedUser":ACTOR}};
+        let started = iso(OffsetDateTime::now_utc());
+        let claim = doc! {"$set":{"status":"SENDING","updatedDate":&started,"updatedUser":ACTOR},"$inc":{"attemptCount":1}};
         let Some(item) = queue.find_one_and_update(due.clone(), claim).await? else {
             continue;
         };
@@ -168,8 +208,12 @@ async fn send_pending(job: &JobRule, delivery: &Delivery, batch: i32, failure: &
         let mut fields = doc! {"provider":current_provider_key(),"updatedDate":&now,"updatedUser":ACTOR,"errorMessage":""};
         match result {
             Err(_) => {
-                fields.insert("status", "FAILED");
+                fields.insert("status", "UNKNOWN");
                 fields.insert("errorMessage", failure);
+            }
+            Ok(r) if r.outcome_unknown => {
+                fields.insert("status", "UNKNOWN");
+                fields.insert("errorMessage", r.error_message.trim());
             }
             Ok(r) if r.suppressed => {
                 fields.insert("status", "UNSUBSCRIBED");
@@ -186,8 +230,8 @@ async fn send_pending(job: &JobRule, delivery: &Delivery, batch: i32, failure: &
         }
         queue
             .update_one(
-                doc! {"_id":id,"status":"SENDING"},
-                doc! {"$set":fields,"$inc":{"attemptCount":1}},
+                doc! {"_id":id,"status":"SENDING","updatedDate":&started},
+                doc! {"$set":fields},
             )
             .await?;
     }

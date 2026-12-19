@@ -846,6 +846,20 @@ class OperatorConfigurationServiceTest {
         AppSettingsService appSettingsService = appSettingsService();
         OperatorFirebaseCapabilityClient firebaseCapabilityClient =
                 mock(OperatorFirebaseCapabilityClient.class);
+        var service = new OperatorConfigurationService(
+                repository,
+                appSettingsService,
+                providerService,
+                new OperatorConfigurationMapper(),
+                crypto,
+                FIXED_CLOCK,
+                firebaseCapabilityClient);
+        var messages = new org.springframework.context.support.StaticMessageSource();
+        messages.addMessage("operator.configuration.firebase.test.authentication.success", java.util.Locale.getDefault(), "Firebase authentication and browser configuration tests succeeded.");
+        messages.addMessage("operator.configuration.firebase.test.authentication.failed", java.util.Locale.getDefault(), "Firebase authentication test failed. Check the configured web app, browser API key, project, and service-account permissions.");
+        messages.addMessage("operator.configuration.firebase.test.messaging.proof", java.util.Locale.getDefault(), "Firebase messaging test failed. Browser readiness proof for the current saved configuration is required.");
+        messages.addMessage("operator.configuration.firebase.test.messaging.success", java.util.Locale.getDefault(), "Firebase browser messaging readiness test succeeded.");
+        service.setMessages(messages);
         return new Fixture(
                 repository,
                 appSettingsService,
@@ -853,14 +867,7 @@ class OperatorConfigurationServiceTest {
                 crypto,
                 firebaseCapabilityClient,
                 persisted,
-                new OperatorConfigurationService(
-                        repository,
-                        appSettingsService,
-                        providerService,
-                        new OperatorConfigurationMapper(),
-                        crypto,
-                        FIXED_CLOCK,
-                        firebaseCapabilityClient));
+                service);
     }
 
     private DeploymentConfigurationRepository statefulRepository(

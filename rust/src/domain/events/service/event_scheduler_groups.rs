@@ -8,7 +8,7 @@ use super::{
 };
 use super::{
     activities_event_leaderboard::{
-        generated_groups, group_owner, leaderboard, load_owner_rosters, room_owner,
+        BoardView, generated_groups, group_owner, load_owner_rosters, read_leaderboard, room_owner,
     },
     activities_members::{ordered_accepted_ids, text},
     event_ownership::stored_status,
@@ -70,7 +70,7 @@ struct StagePool {
     existing: Vec<String>,
     scores: HashMap<String, EventLeaderboardState>,
 }
-fn stage_participants(state: &EventLeaderboardState) -> Vec<String> {
+pub(super) fn stage_participants(state: &EventLeaderboardState) -> Vec<String> {
     distinct_ids(
         state
             .groups
@@ -89,7 +89,7 @@ fn advancing_participants(state: &EventLeaderboardState) -> Vec<String> {
 
 async fn stage_candidates(
     db: &Database,
-    user: &Document,
+    _user: &Document,
     event: Document,
     rows: &mut [Document],
     states: &StageRuntimes,
@@ -118,7 +118,7 @@ async fn stage_candidates(
         if sub.is_empty() || !scheduled_tournament_stage(stage) {
             continue;
         }
-        let state = leaderboard(db, user, id, sub).await?;
+        let state = read_leaderboard(db, id, sub, BoardView::Tournament).await?;
         existing.extend(stage_participants(&state));
         scores.insert(sub.to_owned(), state);
     }

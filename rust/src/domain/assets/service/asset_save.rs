@@ -2,7 +2,6 @@ use super::{
     asset_document::{
         asset_document, input_text, normalized_requests, persist_asset, valid_asset_type,
     },
-    asset_replace::check_new_asset_ids,
     asset_request_policy::{
         allow_request_changes, payment_status, preserve_request_audits, request_payments,
     },
@@ -85,15 +84,21 @@ pub async fn save_asset(
     let owner = owner_id(db, user, uid).await?;
     let filter = doc! {"assetId":id,"ownerUserId":&owner};
     let assets = db.collection::<Document>("assets");
+    let lookup = if editor.is_some() {
+        doc! {"assetId":id}
+    } else {
+        filter.clone()
+    };
     let before = assets
-        .find_one(filter.clone())
+        .find_one(lookup)
         .await
         .map_err(|_| STORAGE)?
         .unwrap_or_default();
     if before.is_empty() && editor.is_none() {
         return Ok(None);
     }
-    let key = if before.is_empty() {
+    let creating = before.is_empty() || text(&before, "ownerUserId") != owner;
+    let key = if creating {
         "asset.create"
     } else {
         "asset.edit"
@@ -101,12 +106,14 @@ pub async fn save_asset(
     let full = allows(db, key, actor, &owner, id, &[])
         .await
         .map_err(|_| STORAGE)?
-        && text(&before, "ownerReleasedAtIso").is_empty();
-    if before.is_empty() {
+        && (creating || text(&before, "ownerReleasedAtIso").is_empty());
+    if creating {
         if !full {
             return Ok(None);
         }
-        check_new_asset_ids(db, vec![id]).await?;
+        if !before.is_empty() {
+            return Err(StatusCode::CONFLICT);
+        }
     }
     let profiles = request_profiles(db, &[&owner]).await.map_err(|_| STORAGE)?;
     let profile = profiles.get(&owner);
@@ -133,7 +140,7 @@ pub async fn save_asset(
                 .map_err(|_| STORAGE)?;
         }
     }
-    let payments = request_payments(db, &before, &patch).await?;
+    let payments = request_payments(db, &before, &patch, None).await?;
     let mut after = persist_asset(db, &before, patch).await?;
     if full {
         register_asset(db, &after).await?;
@@ -150,7 +157,7 @@ pub async fn save_asset(
         .await
         .map_err(|_| STORAGE)?;
     payments
-        .apply(db, text(&change.after, "title"))
+        .apply(db, text(&change.after, "title"), outbox.demo)
         .await
         .map_err(payment_status)?;
     refresh_asset_counters(db, &owner)

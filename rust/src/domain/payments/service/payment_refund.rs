@@ -259,6 +259,40 @@ fn plan_refund(row: &mut Document, amount: f64) {
     row.insert("gatewayRefundAmount", delta);
     row.insert("gatewayRefundTargetAmount", amount);
 }
+async fn settle_authorization(
+    db: &Database,
+    user: &Document,
+    current: &Document,
+    demo: bool,
+    amount: f64,
+    operation: &str,
+) -> Refund<Document> {
+    let provider = text(current, "provider");
+    let auth = text(current, "gatewayAuthorizationId");
+    let g = resolve_gateway(db, demo, provider, false).await?;
+    let key = format!("{operation}:{}", payment_id(current));
+    let paid = payment_amount(current, "amount");
+    let (action, capture) = if amount < paid {
+        ("capture", Some(money(paid - amount)))
+    } else {
+        ("cancel", None)
+    };
+    let result = if provider == "stripe" {
+        g.stripe_intent("", auth, action, &key, capture).await?
+    } else {
+        g.barion_authorization(auth, action, &key, capture).await?
+    };
+    Ok(apply_gateway_authorization(
+        db,
+        Some(user),
+        text(current, "checkoutSessionId"),
+        &result,
+        &format!("operation:{key}"),
+    )
+    .await?
+    .payment)
+}
+
 pub(super) async fn approve_policy_refund(
     db: &Database,
     demo: bool,
@@ -301,26 +335,7 @@ pub(super) async fn approve_policy_refund(
     if !auth.is_empty() && !matches!(provider, "cash" | "bank-transfer" | "dummy") {
         match text(&current, "status") {
             "authorized" => {
-                let g = resolve_gateway(db, demo, provider, false).await?;
-                let key = format!("refund-request:{id}");
-                let (action, capture) = if amount < paid {
-                    ("capture", Some(money(paid - amount)))
-                } else {
-                    ("cancel", None)
-                };
-                let result = if provider == "stripe" {
-                    g.stripe_intent("", auth, action, &key, capture).await?
-                } else {
-                    g.barion_authorization(auth, action, &key, capture).await?
-                };
-                apply_gateway_authorization(
-                    db,
-                    Some(&user),
-                    text(&current, "checkoutSessionId"),
-                    &result,
-                    &format!("operation:{key}"),
-                )
-                .await?;
+                settle_authorization(db, &user, &current, demo, amount, "refund-request").await?;
             }
             "captured" | "partially_refunded" | "refunded" => {
                 plan_refund(&mut current, amount);
@@ -329,7 +344,7 @@ pub(super) async fn approve_policy_refund(
                 current.insert("refundRuleId", rule);
                 current.insert("refundNote", note);
                 persist_payment(db, &mut current, true).await?;
-                finish_captured_refund(db, &user, demo, &current, at).await?;
+                return finish_captured_refund(db, &user, demo, &current, at).await;
             }
             _ => {}
         }
@@ -619,14 +634,13 @@ async fn notify_refund(
     Ok(())
 }
 
-// The Java booking cancellation records the policy result locally.
-// Gateway reversals are handled separately by the event cancellation worker.
 pub(super) async fn cancel_booking(
     db: &Database,
     user: &Document,
     mut payment: Document,
     start: &str,
     policy: Option<&mongodb::bson::Bson>,
+    demo: bool,
 ) -> Refund<()> {
     use super::payment_history::history_preview;
     use crate::domain::payments::api::service_slot_pricing::price_key;
@@ -634,9 +648,31 @@ pub(super) async fn cancel_booking(
         return Ok(());
     }
     let now = iso(OffsetDateTime::now_utc());
-    payment.extend(doc! {"bookingStatus":"cancelled","cancelledAtIso":&now});
-    if text(&payment, "status") == "authorized" {
-        payment.extend(doc!{"refundStatus":"none","refundedAmount":null,"refundedAtIso":null,"refundRuleId":null,"refundNote":"Authorization release pending."});
+    let online = !matches!(
+        text(&payment, "provider"),
+        "cash" | "bank-transfer" | "dummy"
+    );
+    if text(&payment, "status") == "authorized"
+        && online
+        && !text(&payment, "gatewayAuthorizationId").is_empty()
+    {
+        payment = settle_authorization(
+            db,
+            user,
+            &payment,
+            demo,
+            payment_amount(&payment, "amount"),
+            "cancel-booking",
+        )
+        .await?;
+        if text(&payment, "status") != "released" {
+            return Err(StatusCode::BAD_GATEWAY.into());
+        }
+    }
+    if matches!(text(&payment, "status"), "authorized" | "released") {
+        let pending =
+            (text(&payment, "status") == "authorized").then_some("Authorization release pending.");
+        payment.extend(doc!{"bookingStatus":"cancelled","cancelledAtIso":now,"refundStatus":"none","refundedAmount":null,"refundedAtIso":null,"refundRuleId":null,"refundNote":pending});
         return save_payment(db, user, &mut payment, true).await;
     }
     let mut input = payment.clone();
@@ -671,15 +707,30 @@ pub(super) async fn cancel_booking(
     } else {
         "This cancellation falls outside the configured reimbursement windows.".into()
     };
-    payment.extend(doc!{"refundedAmount":amount,"refundCurrency":preview.currency,"refundRuleId":preview.rule_id,"refundNote":note,"refundStatus":preview.status});
-    if amount > 0.0 {
-        payment.insert("refundedAtIso", now);
+    let target = amount.max(payment_amount(&payment, "gatewayRefundTargetAmount"));
+    if target > 0. {
+        if online
+            && matches!(text(&payment, "status"), "captured" | "partially_refunded")
+            && text(&payment, "gatewayAuthorizationId").is_empty()
+        {
+            return Err(StatusCode::CONFLICT.into());
+        }
+        payment = approve_policy_refund(
+            db,
+            demo,
+            &payment_id(&payment),
+            &now,
+            target,
+            &preview.currency,
+            preview.rule_id.as_deref().unwrap_or_default(),
+            &note,
+        )
+        .await?;
+    } else if payment_amount(&payment, "refundedAmount") == 0. {
+        payment.extend(doc!{"refundedAmount":amount,"refundCurrency":preview.currency,"refundRuleId":preview.rule_id,"refundNote":note,"refundStatus":preview.status});
     }
-    save_payment(db, user, &mut payment, true).await?;
-    if amount > 0.0 {
-        save_refund_history(db, &payment).await?;
-    }
-    Ok(())
+    payment.extend(doc! {"bookingStatus":"cancelled","cancelledAtIso":now});
+    save_payment(db, user, &mut payment, true).await
 }
 
 pub async fn cancel_event_booking(
@@ -687,6 +738,7 @@ pub async fn cancel_event_booking(
     user: &Document,
     event: &Document,
     slot: &str,
+    demo: bool,
 ) -> Refund<()> {
     use super::event_checkout_pay::latest_event_payment;
     use crate::domain::events::service::event_join::join_event_record;
@@ -704,5 +756,5 @@ pub async fn cancel_event_booking(
         .get_document("pricing")
         .ok()
         .and_then(|p| p.get("cancellationPolicy"));
-    cancel_booking(db, user, payment, start, policy).await
+    cancel_booking(db, user, payment, start, policy, demo).await
 }

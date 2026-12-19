@@ -1,5 +1,8 @@
 package com.raxim.myscoutee.domain.assets.service;
 
+import com.raxim.myscoutee.domain.notifications.api.NotificationDelivery.NotificationIntent;
+import com.raxim.myscoutee.domain.assets.dto.AssetLifecycleWorkDto;
+
 import java.util.Optional;
 import org.springframework.stereotype.Service;
 import org.springframework.data.mongodb.core.MongoTemplate;
@@ -63,11 +66,16 @@ public class AssetOwnershipService implements AssetOwnership {
     @Override public boolean ownedExists(String owner, String id) { return mongo.exists(Query.query(Criteria.where("ownerUserId").is(owner).and("assetId").is(id)), com.raxim.myscoutee.domain.assets.document.Asset.class); }
 
     @Override public boolean updateStatusIfSnapshotCurrent(Asset asset, String nextStatus, String previousStatus) {
-        return asset != null && updateStatusVersionIfCurrent(new AssetVersionDto(asset.getId(), asset.getUpdatedDate()), nextStatus, previousStatus);
+        return asset != null && updateStatusVersionIfCurrent(new AssetVersionDto(asset.getId(), asset.getUpdatedDate()), nextStatus, previousStatus, null, null);
     }
-    @Override public boolean updateStatusVersionIfCurrent(AssetVersionDto version, String nextStatus, String previousStatus) {
+    @Override public boolean updateStatusVersionIfCurrent(AssetVersionDto version, String nextStatus,
+            String previousStatus, Long expectedVersion, NotificationIntent notification) {
+        boolean available = previousStatus == null;
+        var work = expectedVersion == null ? null : new AssetLifecycleWorkDto(
+                java.util.UUID.randomUUID().toString(), expectedVersion + 1, "", available, available ? null : nextStatus,
+                notification, java.util.List.of(), null, true);
         return version != null && com.raxim.myscoutee.common.config.mongo.MongoStatusUpdates.updateIfCurrent(
-                mongo, com.raxim.myscoutee.domain.assets.document.Asset.class, version.id(), version.updatedDate(), nextStatus, previousStatus);
+                mongo, com.raxim.myscoutee.domain.assets.document.Asset.class, version.id(), version.updatedDate(), nextStatus, previousStatus, expectedVersion, work);
     }
     @Override public AssetJobScopeDto findJobScope(String id) {
         var record = mongo.findOne(Query.query(Criteria.where("assetId").is(id)), org.bson.Document.class, "assets");

@@ -890,10 +890,26 @@ pub(super) async fn resource_participants(
     Ok(profile_strings(&snapshot, "acceptedMemberUserIds"))
 }
 
-pub(super) fn removed_assignments(
+pub(super) fn resource_manager<'a>(record: &'a Document, kind: &str, id: &str) -> &'a str {
+    let manager = record
+        .get_document("assetSettingsByType")
+        .and_then(|d| d.get_document(kind))
+        .and_then(|d| d.get_document(id))
+        .map(|d| text(d, "addedByUserId"))
+        .unwrap_or_default();
+    if manager.is_empty() {
+        text(record, "assetOwnerUserId")
+    } else {
+        manager
+    }
+}
+
+// Automatic cleanup can transfer an assignment. A replacement must preserve its manager.
+pub(super) fn assignment_removals(
     record: &Document,
     before: &Document,
-) -> Vec<(String, &'static str)> {
+    previous: Option<&Document>,
+) -> (Vec<(String, &'static str)>, bool) {
     let mut removed = Vec::new();
     for kind in TYPES {
         let kept = record
@@ -903,11 +919,15 @@ pub(super) fn removed_assignments(
         for id in distinct_ids(profile_strings(before, kind).iter().map(String::as_str)) {
             if !kept.contains(&id) {
                 removed.push((id, kind));
+            } else if let Some(old) = previous
+                && resource_manager(old, kind, &id) != resource_manager(record, kind, &id)
+            {
+                return (Vec::new(), false);
             }
         }
     }
 
-    removed
+    (removed, true)
 }
 pub(super) async fn resource_event(db: &Database, event_id: &str) -> Result<Document> {
     let event = db
@@ -927,7 +947,18 @@ pub(super) async fn notify_assignment_removals(
     actor: &str,
     now: &str,
 ) -> Result<()> {
-    let removed = removed_assignments(record, before);
+    let (removed, _) = assignment_removals(record, before, None);
+    notify_removed_assets(db, outbox, record, removed, actor, now).await
+}
+
+pub(super) async fn notify_removed_assets(
+    db: &Database,
+    outbox: &impl NotificationDelivery,
+    record: &Document,
+    removed: Vec<(String, &'static str)>,
+    actor: &str,
+    now: &str,
+) -> Result<()> {
     if removed.is_empty() {
         return Ok(());
     }

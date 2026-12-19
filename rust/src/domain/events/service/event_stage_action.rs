@@ -555,8 +555,9 @@ pub(super) async fn save_stage_record(
 }
 
 use super::{
-    activities_event_leaderboard::leaderboard, activity_tournament_group_counter::literal,
+    activities_event_leaderboard::{BoardView, read_leaderboard, stage_event_members},
     event_invite_notification::StageNotice,
+    event_scheduler_groups::stage_participants,
 };
 use crate::domain::events::dto::event_leaderboard_dtos::EventLeaderboardState;
 use myscoutee_base::domain::{
@@ -564,6 +565,8 @@ use myscoutee_base::domain::{
     notifications::{NotificationDelivery, NotificationIntent},
 };
 use std::collections::{BTreeMap, HashSet};
+
+type Payload = BTreeMap<String, String>;
 
 #[derive(Default)]
 pub struct StageDelivery {
@@ -639,16 +642,6 @@ fn final_winners(state: &EventLeaderboardState) -> (Vec<String>, String) {
     )
 }
 
-async fn stage_recipients(db: &Database, id: &str, fallback: Vec<String>) -> DbResult<Vec<String>> {
-    if id.is_empty() {
-        return Ok(fallback);
-    }
-    let rows:Vec<Document>=db.collection::<Document>("activityMembers").find(doc!{"ownerType":"group","status":"accepted","ownerId":{"$regex":format!("^{}:group:",literal(id))}}).projection(doc!{"userId":1}).await?.try_collect().await?;
-    let ids = distinct_ids(rows.iter().map(|r| text(r, "userId")));
-    Ok(if ids.is_empty() { fallback } else { ids })
-}
-
-type Payload = BTreeMap<String, String>;
 fn stage_payload(event: &Document, stage: &Document) -> DbResult<Payload> {
     let mut index = 0;
     let mut total = 0;
@@ -691,7 +684,7 @@ impl StageChange {
     pub async fn delivery(
         &self,
         db: &Database,
-        user: &Document,
+        _user: &Document,
     ) -> Result<StageDelivery, StatusCode> {
         if !self.allowed {
             return Ok(StageDelivery::default());
@@ -719,12 +712,18 @@ impl StageChange {
                 .map(String::as_str)
                 .chain(std::iter::once(text(&a.event, "creatorUserId"))),
         );
-        let audience = distinct_ids(
-            admins
-                .iter()
-                .chain(profile_strings(&a.before, "acceptedMemberUserIds").iter())
-                .map(String::as_str),
-        );
+        let audience = if self.owner != a.id && matches!(self.target.status, "SR" | "S") {
+            stage_event_members(db, &self.owner)
+                .await
+                .map_err(|_| STORAGE)?
+        } else {
+            distinct_ids(
+                admins
+                    .iter()
+                    .chain(profile_strings(&a.before, "acceptedMemberUserIds").iter())
+                    .map(String::as_str),
+            )
+        };
         let notice = StageNotice {
             event: &a.event,
             stage: title,
@@ -747,9 +746,23 @@ impl StageChange {
         }
         if matches!(action, "start-tournament" | "reopen-scores") || self.target.status == "F" {
             let mut payload = stage_payload(&a.event, stage).map_err(|_| STORAGE)?;
-            let participants = stage_recipients(db, id, audience)
+            let view = if self.target.status == "F" && self.index + 1 == self.items.len() {
+                BoardView::Tournament
+            } else {
+                BoardView::Audience
+            };
+            let state = read_leaderboard(db, &self.owner, id, view)
                 .await
                 .map_err(|_| STORAGE)?;
+            let participants = if !state.groups.is_empty() {
+                stage_participants(&state)
+            } else if self.owner == a.id {
+                audience
+            } else {
+                stage_event_members(db, &self.owner)
+                    .await
+                    .map_err(|_| STORAGE)?
+            };
             let others = participants
                 .iter()
                 .filter(|uid| **uid != a.actor)
@@ -794,7 +807,6 @@ impl StageChange {
                     );
                     d.chat = format!("{title} was finalized.");
                     if self.index + 1 == self.items.len() {
-                        let state = leaderboard(db, user, &a.id, id).await.unwrap_or_default();
                         let (mut winners, chat) = final_winners(&state);
                         d.chat = chat;
                         let mut recipients: HashSet<_> = participants.iter().cloned().collect();

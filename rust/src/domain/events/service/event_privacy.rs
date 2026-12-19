@@ -26,14 +26,26 @@ pub async fn purge_owned_events(pc: &mut PurgeContext) -> Result<(), Error> {
         .filter_map(|row| row.get_str("sourceId").ok().map(str::to_owned))
         .collect::<Vec<_>>();
     pc.remember_owned(&sources, &[]).await?;
-    if let Some(storage) = pc.storage() {
+    delete_owned_events(&pc.db, pc.storage(), owned, ids, &pc.job.owned_event_ids).await
+}
+pub async fn delete_owned_events(
+    db: &Database,
+    storage: Option<
+        myscoutee_base::domain::media::Storage<'_, myscoutee_base::domain::media::S3Store>,
+    >,
+    owned: Vec<Document>,
+    ids: Vec<Bson>,
+    sources: &[String],
+) -> Result<(), Error> {
+    let events = db.collection::<Document>("events");
+    if let Some(storage) = storage {
         for event in owned {
             storage
                 .delete(event.get_str("imageUrl").unwrap_or_default())
                 .await?
         }
     }
-    purge_memberships(&pc.db, "event", &pc.job.owned_event_ids).await?;
+    purge_memberships(db, "event", sources).await?;
     if !ids.is_empty() {
         events.delete_many(doc! {"_id":{"$in":ids}}).await?;
     }
@@ -52,6 +64,9 @@ pub async fn purge_member(db: &Database, user: &str) -> Result<(), Error> {
     db.collection::<Document>("activityMembers")
         .delete_many(doc! {"ownerType":{"$in":["event","asset"]},"userId":user})
         .await?;
+    Ok(())
+}
+pub async fn purge_managed_admins(db: &Database, user: &str) -> Result<(), Error> {
     db.collection::<Document>("events")
         .update_many(doc! {"admins":user}, doc! {"$pull":{"admins":user}})
         .await?;
@@ -120,18 +135,22 @@ fn clean_resources(row: &Document, user: &str, assets: &[String]) -> Document {
     }
     changes
 }
-pub async fn purge_activity_resources(pc: &PurgeContext) -> Result<(), Error> {
-    let user = &pc.job.user_id;
-    let c = pc.db.collection::<Document>("activityResources");
+pub async fn purge_activity_resources(
+    db: &Database,
+    user: &str,
+    event_ids: &[String],
+    asset_ids: &[String],
+) -> Result<(), Error> {
+    let c = db.collection::<Document>("activityResources");
     delete_by_any_field(
-        &pc.db,
+        db,
         "activityResources",
         user,
         &["assetOwnerUserId", "createdUser", "updatedUser"],
     )
     .await?;
-    if !pc.job.owned_event_ids.is_empty() {
-        c.delete_many(doc! {"ownerId":{"$in":&pc.job.owned_event_ids}})
+    if !event_ids.is_empty() {
+        c.delete_many(doc! {"ownerId":{"$in":event_ids.to_vec()}})
             .await?;
     }
     let query = FIELDS.map(|name| doc! {name:{"$exists":true}}).to_vec();
@@ -141,7 +160,7 @@ pub async fn purge_activity_resources(pc: &PurgeContext) -> Result<(), Error> {
         .collect::<Document>();
     let mut cursor = c.find(doc! {"$or":query}).projection(projection).await?;
     while let Some(row) = cursor.try_next().await? {
-        let changes = clean_resources(&row, user, &pc.job.owned_asset_ids);
+        let changes = clean_resources(&row, user, asset_ids);
         if changes.is_empty() {
             continue;
         }
@@ -163,4 +182,40 @@ pub async fn purge_activity_resources(pc: &PurgeContext) -> Result<(), Error> {
         }
     }
     Ok(())
+}
+
+pub async fn anonymize_ticket_audit(
+    db: &mongodb::Database,
+    user: &str,
+) -> mongodb::error::Result<()> {
+    myscoutee_base::common::anonymize(
+        db,
+        "eventTicketAudit",
+        user,
+        &["holderUserId", "actorUserId", "originalUsedByUserId"],
+    )
+    .await
+}
+
+pub async fn purge_leaderboard(db: &mongodb::Database, user: &str) -> mongodb::error::Result<()> {
+    myscoutee_base::common::delete_by_any_field(
+        db,
+        "eventLeaderboardEntries",
+        user,
+        &[
+            "memberId",
+            "homeMemberId",
+            "awayMemberId",
+            "createdUser",
+            "updatedUser",
+        ],
+    )
+    .await
+}
+
+pub async fn anonymize_scheduler_markers(
+    db: &mongodb::Database,
+    user: &str,
+) -> mongodb::error::Result<()> {
+    myscoutee_base::common::anonymize(db, "schedulerPlanMarkers", user, &["updatedUser"]).await
 }

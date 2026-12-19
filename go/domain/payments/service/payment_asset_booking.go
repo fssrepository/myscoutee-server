@@ -37,9 +37,10 @@ func (changes *AssetPayments) Prepare(ctx context.Context, db *mongo.Database, i
 		if code != 200 {
 			return code
 		}
-		if payment != nil {
-			*changes = append(*changes, assetPaymentChange{payment: payment, booking: old, policy: oldPolicy, cancel: true})
+		if payment == nil {
+			return 403
 		}
+		*changes = append(*changes, assetPaymentChange{payment: payment, booking: old, policy: oldPolicy, cancel: true})
 	}
 	if session == "" {
 		return 200
@@ -48,8 +49,11 @@ func (changes *AssetPayments) Prepare(ctx context.Context, db *mongo.Database, i
 		return 200
 	}
 	payment, code := EventPayment(ctx, db, session, text(next, "userId"), id)
-	if code != 200 || payment == nil {
+	if code != 200 {
 		return code
+	}
+	if payment == nil {
+		return 403
 	}
 	change := assetPaymentChange{payment: payment, booking: booking, policy: policy}
 	if session == prev {
@@ -59,7 +63,7 @@ func (changes *AssetPayments) Prepare(ctx context.Context, db *mongo.Database, i
 	return 200
 }
 
-func (changes AssetPayments) Apply(ctx context.Context, db *mongo.Database, title string) int {
+func (changes AssetPayments) Apply(ctx context.Context, db *mongo.Database, title string, demo bool) int {
 	for _, change := range changes {
 		p, b := change.payment, change.booking
 		if change.previous != nil {
@@ -73,7 +77,7 @@ func (changes AssetPayments) Apply(ctx context.Context, db *mongo.Database, titl
 			return 503
 		}
 		if change.cancel {
-			if code := cancelBooking(ctx, db, profile, p, text(b, "startAtIso"), change.policy); code != 200 {
+			if code := cancelBooking(ctx, db, profile, p, text(b, "startAtIso"), change.policy, demo); code != 200 {
 				return code
 			}
 			continue
