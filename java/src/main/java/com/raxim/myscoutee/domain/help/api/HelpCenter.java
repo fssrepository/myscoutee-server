@@ -7,8 +7,8 @@ import com.raxim.myscoutee.domain.help.dto.HelpCenterDtos.HelpCenterRevisionDto;
 import com.raxim.myscoutee.domain.help.dto.HelpCenterDtos.HelpCenterRevisionSaveRequestDto;
 import com.raxim.myscoutee.domain.help.dto.HelpCenterDtos.HelpCenterSectionDto;
 import com.raxim.myscoutee.domain.help.dto.HelpCenterDtos.HelpCenterStateDto;
-import com.raxim.myscoutee.domain.help.dto.HelpCenterDtos.PrivacyConsentDto;
-import com.raxim.myscoutee.domain.help.dto.HelpCenterDtos.PrivacyConsentSaveRequestDto;
+import com.raxim.myscoutee.domain.help.dto.PrivacyConsentDtos.PrivacyConsentDto;
+import com.raxim.myscoutee.domain.help.dto.PrivacyConsentDtos.PrivacyConsentSaveRequestDto;
 
 public interface HelpCenter extends HelpAdministration, PublicHelpContent {
     HelpCenterStateDto activeState();

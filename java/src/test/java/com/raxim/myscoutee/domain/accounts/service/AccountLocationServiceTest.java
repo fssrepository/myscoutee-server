@@ -15,7 +15,7 @@ import org.junit.jupiter.api.Test;
 class AccountLocationServiceTest {
     private final CountryDirectory countries = mock(CountryDirectory.class);
     private final RegionSecurity security = mock(RegionSecurity.class);
-    private final AccountLocationService service = new AccountLocationService(null, null, null, countries, security, null);
+    private final AccountLocationService service = new AccountLocationService(null, null, null, countries, security, null, mock(org.springframework.context.MessageSource.class));
 
     @Test
     void disabledRegionSecurityNeedsNoCountryLookup() {

@@ -50,6 +50,7 @@ public class GlobalIdentityLinkState {
     private String consentVersion;
     private String consentEvidenceCommitment;
     private String consentEvidenceNonce;
+    private ConsentEvidence consentEvidence;
     private String verifiedAt;
     private String activeFromPeriod;
     private String inactiveFromPeriod;
@@ -66,6 +67,9 @@ public class GlobalIdentityLinkState {
     private String createdAt;
     private String updatedAt;
 
+    // Only the inputs bound to the commitment, never the consent's user or record id.
+    public record ConsentEvidence(String revisionId, int revisionVersion, String acceptedAtIso) {}
+
     @lombok.Getter @lombok.Setter
     public static class PendingOperation {
         private String action;
@@ -76,6 +80,7 @@ public class GlobalIdentityLinkState {
         private String consentVersion;
         private String consentEvidenceCommitment;
         private String consentEvidenceNonce;
+        private ConsentEvidence consentEvidence;
         private String verifiedAt;
         private String effectivePeriod;
         private String reasonCommitment;

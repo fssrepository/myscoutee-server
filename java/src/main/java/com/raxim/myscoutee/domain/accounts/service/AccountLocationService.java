@@ -3,6 +3,7 @@ package com.raxim.myscoutee.domain.accounts.service;
 import java.util.Objects;
 import org.springframework.context.annotation.Lazy;
 import org.springframework.http.HttpStatus;
+import org.springframework.context.MessageSource;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
 import org.springframework.web.server.ResponseStatusException;
@@ -21,7 +22,7 @@ import com.raxim.myscoutee.domain.platform.api.CountryDirectory;
 public class AccountLocationService implements LocationEligibility {
     private static final String DEFAULT_SEED_PARTITION_KEY = "country:hu";
     private static final String SEED_USER_IMAGE_HOST = "randomuser.me/";
-    private static final String INELIGIBLE_REGION_MESSAGE = "Login is currently unavailable from your country or region for security reasons. Please come back later.";
+    private final AccountMessages messages;
 
     private final UsersRepository usersRepository;
     private final SelectedProfileService selectedProfile;
@@ -32,7 +33,8 @@ public class AccountLocationService implements LocationEligibility {
 
     public AccountLocationService(UsersRepository usersRepository, SelectedProfileService selectedProfile,
             AccessPermissions accessControlService, CountryDirectory countryPartitionService,
-            RegionSecurity regionSecurityProperties, @Lazy ProfileReadState readState) {
+            RegionSecurity regionSecurityProperties, @Lazy ProfileReadState readState, MessageSource messageSource) {
+        this.messages = new AccountMessages(messageSource);
         this.usersRepository = usersRepository; this.selectedProfile = selectedProfile;
         this.accessControlService = accessControlService; this.countryPartitionService = countryPartitionService;
         this.regionSecurityProperties = regionSecurityProperties; this.readState = readState;
@@ -58,7 +60,7 @@ public class AccountLocationService implements LocationEligibility {
             if (regionSecurityProperties.isEnabled() && !StringUtils.hasText(resolvedPartition)) {
                 // Discard an unsupported pending sample, not the already admitted profile load.
                 if (account.getLocationCoordinates() != null) return;
-                throw new ResponseStatusException(HttpStatus.FORBIDDEN, INELIGIBLE_REGION_MESSAGE);
+                throw new ResponseStatusException(HttpStatus.FORBIDDEN, messages.regionUnavailable());
             }
             // Resolve the point once for the account and group profile, before either field update.
             String accountPartition = resolveStoredPartitionKey(resolvedPartition, account.getPartitionKey(), account);
@@ -84,7 +86,7 @@ public class AccountLocationService implements LocationEligibility {
                 && sameLocation(coordinates, current.getLocationCoordinates());
         if (regionSecurityProperties.isEnabled() && coordinates != null
                 && !StringUtils.hasText(resolved) && !retainsStored) {
-            throw new ResponseStatusException(HttpStatus.FORBIDDEN, INELIGIBLE_REGION_MESSAGE);
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, messages.regionUnavailable());
         }
         return resolveStoredPartitionKey(resolved, stored, current);
     }
@@ -103,7 +105,7 @@ public class AccountLocationService implements LocationEligibility {
         return new UserLocationEligibilityResponseDto(
                 StringUtils.hasText(partitionKey),
                 partitionKey,
-                StringUtils.hasText(partitionKey) ? null : INELIGIBLE_REGION_MESSAGE,
+                StringUtils.hasText(partitionKey) ? null : messages.regionUnavailable(),
                 true,
                 false);
     }

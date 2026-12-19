@@ -26,6 +26,7 @@ import com.raxim.myscoutee.common.config.mongo.MongoSessionMode;
 import com.raxim.myscoutee.common.config.mongo.MongoSessionModeContext;
 import com.raxim.myscoutee.domain.operator.document.GlobalIdentityLinkState;
 import com.raxim.myscoutee.domain.operator.document.GlobalIdentityLinkState.PendingOperation;
+import com.raxim.myscoutee.domain.operator.document.GlobalIdentityLinkState.ConsentEvidence;
 import com.raxim.myscoutee.domain.accounts.api.AccountConsents.Consent;
 import com.raxim.myscoutee.domain.accounts.api.EmailProfile;
 import com.raxim.myscoutee.domain.operator.repository.GlobalIdentityLinkStateRepository;
@@ -311,19 +312,15 @@ public class OperatorGlobalIdentityService implements com.raxim.myscoutee.domain
         String consentNonce = RegistryProtocol.randomToken(
                 "consent_",
                 secureRandom);
-        String consentCommitment = CanonicalValues.sha256(
-                CanonicalValues.canonical(
-                        CONSENT_EVIDENCE_DOMAIN,
-                        privacyConsent.revisionId(),
-                        Integer.toString(privacyConsent.revisionVersion()),
-                        privacyConsent.acceptedAtIso(),
-                        consentNonce));
+        ConsentEvidence evidence = evidenceOf(privacyConsent);
+        String consentCommitment = consentCommitment(evidence, consentNonce);
         PendingOperation pending = pendingLink(
                 evaluated,
                 consentCommitment,
                 consentNonce,
                 now,
                 effectivePeriod);
+        pending.setConsentEvidence(evidence);
         if (state == null) {
             state = new GlobalIdentityLinkState();
             state.setId(new ObjectId().toHexString());
@@ -454,6 +451,7 @@ public class OperatorGlobalIdentityService implements com.raxim.myscoutee.domain
         pending.setConsentEvidenceCommitment(
                 state.getConsentEvidenceCommitment());
         pending.setConsentEvidenceNonce(state.getConsentEvidenceNonce());
+        pending.setConsentEvidence(state.getConsentEvidence());
         pending.setVerifiedAt(state.getVerifiedAt());
         pending.setEffectivePeriod(effectivePeriod);
         pending.setReasonCommitment(reasonCommitment("KEY_ROTATION", now));
@@ -619,6 +617,7 @@ public class OperatorGlobalIdentityService implements com.raxim.myscoutee.domain
             state.setConsentEvidenceCommitment(
                     pending.getConsentEvidenceCommitment());
             state.setConsentEvidenceNonce(pending.getConsentEvidenceNonce());
+            state.setConsentEvidence(pending.getConsentEvidence());
             state.setVerifiedAt(pending.getVerifiedAt());
         }
         state.setStatus("ACTIVE".equals(link.status())
@@ -931,6 +930,36 @@ public class OperatorGlobalIdentityService implements com.raxim.myscoutee.domain
         }
     }
 
+    private static ConsentEvidence evidenceOf(Consent consent) {
+        return new ConsentEvidence(consent.revisionId(), consent.revisionVersion(), consent.acceptedAtIso());
+    }
+
+    static String consentCommitment(ConsentEvidence evidence, String nonce) {
+        return CanonicalValues.sha256(CanonicalValues.canonical(
+                CONSENT_EVIDENCE_DOMAIN, evidence.revisionId(),
+                Integer.toString(evidence.revisionVersion()), evidence.acceptedAtIso(), nonce));
+    }
+
+    boolean validConsentEvidence(GlobalIdentityLinkState state) {
+        String nonce = state.getConsentEvidenceNonce();
+        String expected = state.getConsentEvidenceCommitment();
+        if (state.getConsentEvidence() != null) {
+            return consentCommitment(state.getConsentEvidence(), nonce).equals(expected);
+        }
+        // Earlier links used the protocol version and verification time.
+        if (CanonicalValues.sha256(CanonicalValues.canonical(CONSENT_EVIDENCE_DOMAIN,
+                state.getConsentVersion(), state.getVerifiedAt(), nonce)).equals(expected)) {
+            return true;
+        }
+        // A 1.5.2 pending link can be recovered only with the exact original acceptance.
+        var evidence = privacyConsentsRepository.latest(state.getLocalUserId())
+                .filter(c -> c.revisionVersion() != null && c.revisionVersion() > 0)
+                .map(OperatorGlobalIdentityService::evidenceOf)
+                .filter(e -> consentCommitment(e, nonce).equals(expected));
+        evidence.ifPresent(state::setConsentEvidence);
+        return evidence.isPresent();
+    }
+
     private void validateStoredLink(
             RegisteredRuntime runtime,
             GlobalIdentityLinkState state,
@@ -1051,14 +1080,7 @@ public class OperatorGlobalIdentityService implements com.raxim.myscoutee.domain
                             .equals(state.getConsentVersion())
                     || !StringUtils.hasText(
                             state.getConsentEvidenceNonce())
-                    || !Objects.equals(
-                            CanonicalValues.sha256(
-                                    CanonicalValues.canonical(
-                                            CONSENT_EVIDENCE_DOMAIN,
-                                            state.getConsentVersion(),
-                                            state.getVerifiedAt(),
-                                            state.getConsentEvidenceNonce())),
-                            state.getConsentEvidenceCommitment())) {
+                    || !validConsentEvidence(state)) {
                 throw new ResponseStatusException(
                         HttpStatus.CONFLICT,
                         "Stored global identity state failed its integrity check.");

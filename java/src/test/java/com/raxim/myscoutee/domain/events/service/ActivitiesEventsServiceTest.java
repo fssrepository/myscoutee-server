@@ -1474,6 +1474,28 @@ class ActivitiesEventsServiceTest {
     }
 
     @Test
+    void stageActionRejectsSlotOfAnotherEventBeforeRuntimeChanges() {
+        Users host = new Users();
+        host.setId("host");
+        ActivityEvent parent = event("event-1", "host", 0d);
+        ActivityEvent slot = event("other-slot", "other-host", 0d);
+        slot.setGenerated(true);
+        slot.setParentEventId("event-2");
+        slot.setSubEvents(List.of(stage("stage-1", "SR")));
+
+        when(homeUserProfileService.resolveCurrentUser("host")).thenReturn(host);
+        when(activityEventsRepository.findBySourceId("event-1")).thenReturn(List.of(parent));
+        when(activityEventsRepository.findBySourceIdIn(List.of("other-slot"))).thenReturn(List.of(slot));
+
+        var result = service.applyStageAction(new com.raxim.myscoutee.domain.events.dto.EventsDtos.EventStageActionRequestDto(
+                "host", "event-1", "other-slot", "stage-1", 0, "finalize-stage", null));
+
+        assertThat(result).isNull();
+        verify(activitySubEventStageRuntimeRepository, never()).save(any());
+        verify(activityEventsRepository, never()).saveAll(anyList());
+    }
+
+    @Test
     void generatedSlotFinalizeSignalsParentEventForScheduledRecomputation() {
         Users host = new Users();
         host.setId("host");

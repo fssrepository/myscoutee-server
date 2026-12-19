@@ -10,8 +10,8 @@ import org.springframework.data.mongodb.core.mapping.Document;
 
 @Document(collection = "deploymentConfigurations")
 @lombok.Getter @lombok.Setter
-public class DeploymentConfiguration implements com.raxim.myscoutee.domain.platform.api.DeploymentSettings.Configuration {
-    public static final String SINGLETON_ID = "deployment-configuration";
+public class DeploymentConfiguration implements com.raxim.myscoutee.domain.platform.api.DeploymentSettings.Configuration, DeploymentView {
+    public static final String SINGLETON_ID = DeploymentView.SINGLETON_ID;
     public static final int SCHEMA_VERSION = 5;
 
     @Id
@@ -28,7 +28,7 @@ public class DeploymentConfiguration implements com.raxim.myscoutee.domain.platf
     private String updatedAt;
 
     @lombok.Getter @lombok.Setter
-    public static class Branding {
+    public static class Branding implements DeploymentView.BrandingView {
         private String productName;
         private Integer logoCharacterIndex;
         private String homeLabel;
@@ -72,7 +72,7 @@ public class DeploymentConfiguration implements com.raxim.myscoutee.domain.platf
     }
 
     @lombok.Getter @lombok.Setter
-    public static class Firebase {
+    public static class Firebase implements DeploymentView.FirebaseView {
         private String projectId;
         private Long revision;
         private boolean active;
@@ -113,7 +113,7 @@ public class DeploymentConfiguration implements com.raxim.myscoutee.domain.platf
     }
 
     @lombok.Getter @lombok.Setter
-    public static class FirebasePublicClient {
+    public static class FirebasePublicClient implements DeploymentView.ClientView {
         private String apiKey;
         private String authDomain;
         private String storageBucket;

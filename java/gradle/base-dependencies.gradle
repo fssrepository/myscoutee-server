@@ -25,7 +25,7 @@ dependencies {
 
 // A pre-extraction build cache must not restore classes now owned by a library.
 tasks.withType(JavaCompile).configureEach {
-    inputs.property('myscouteeBaseClassOwnership', 3)
+    inputs.property('myscouteeBaseClassOwnership', 21)
 }
 
 tasks.register('verifyBaseClassOwnership') {

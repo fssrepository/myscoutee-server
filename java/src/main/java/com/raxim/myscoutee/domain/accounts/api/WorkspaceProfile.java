@@ -3,7 +3,7 @@ package com.raxim.myscoutee.domain.accounts.api;
 import java.util.List;
 
 /** Read-only local profile view; callers must not retain it as a persistence handle. */
-public interface WorkspaceProfile extends DiscoveryProfile, EmailProfile, AssetProfile, ScoringProfile {
+public interface WorkspaceProfile extends JobProfiles.Profile, SessionPrincipal.Profile, DiscoveryProfile, EmailProfile, AssetProfile, ScoringProfile {
     com.raxim.myscoutee.domain.integrations.dto.IntegrationAccess getIntegrationAccess();
     String getDeletedAtIso();
     boolean isOperator();
@@ -15,20 +15,7 @@ public interface WorkspaceProfile extends DiscoveryProfile, EmailProfile, AssetP
     interface ActivityCounts extends EmailProfile.ActivityCounts { FeedbackCounts feedbackCounts(); ChatCounts chat(); Integer adminJobs(); Integer events(); Integer hosting(); Integer game(); }
     interface ChatCounts { Integer all(); SupportCounts supportCases(); }
     interface SupportCounts { Integer pending(); Integer warned(); Integer picked(); }
-    interface Device extends EmailProfile.Device {
-        String getLastSeenAtIso();
-        String getLastRegisteredAtIso();
-        Boolean getNotificationsEnabled();
-        String getFirebaseToken();
-        String getHuaweiToken();
-        default String pushAddress() {
-            return PushDestination.of(getFirebaseToken(), getHuaweiToken()).address();
-        }
-        @Override default boolean hasPushToken() {
-            String token = pushAddress();
-            return token != null && org.springframework.util.StringUtils.hasText(token.trim());
-        }
-    }
+    interface Device extends NotificationProfile.Device {}
     String getUserId();
     String getAccountUserId();
     String getWorkspaceGroupId();

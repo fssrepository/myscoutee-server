@@ -2941,6 +2941,10 @@ public class ActivitiesEventsService implements com.raxim.myscoutee.domain.event
                 .filter(this::isGeneratedSlotRecord)
                 .findFirst()
                 .orElse(null);
+        if (slotRecord != null && (!parentEventId.equals(normalizeId(slotRecord.getParentEventId()))
+                || !Objects.equals(parent.getWorkspaceGroupId(), slotRecord.getWorkspaceGroupId()))) {
+            return List.of();
+        }
         List<SubEventItem> materializedStages = cloneSubEvents(slotRecord == null ? null : slotRecord.getSubEvents());
         if (!materializedStages.isEmpty()) {
             return withStageRuntimeStates(slotSourceId, materializedStages);

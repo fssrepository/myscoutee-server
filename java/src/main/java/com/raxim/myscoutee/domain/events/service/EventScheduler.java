@@ -55,7 +55,7 @@ import com.raxim.myscoutee.domain.events.document.ActivityEvent;
 import com.raxim.myscoutee.domain.events.document.ActivityMainEventRuntime;
 import com.raxim.myscoutee.domain.events.document.ActivityMember;
 import com.raxim.myscoutee.domain.events.document.ActivitySubEventStageRuntime;
-import com.raxim.myscoutee.domain.notifications.api.NotificationJobs.Configuration;
+import com.raxim.myscoutee.domain.notifications.api.ScheduledJobs.Configuration;
 import com.raxim.myscoutee.domain.events.document.SchedulerPlanMarker;
 import com.raxim.myscoutee.domain.affinity.api.EdgeView;
 import com.raxim.myscoutee.domain.accounts.api.ProfileSummary;

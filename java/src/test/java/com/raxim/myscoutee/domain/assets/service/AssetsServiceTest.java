@@ -515,6 +515,46 @@ class AssetsServiceTest {
     }
 
     @Test
+    void assetListsUseAuthenticatedViewerInsteadOfSpoofedOwnerParameter() {
+        var assets = mock(AssetsRepository.class);
+        var users = mock(UsersRepository.class);
+        var mongo = mock(MongoTemplate.class);
+        var access = mock(AccessControlService.class);
+        var authentication = new TestingAuthenticationToken("viewer-profile", null);
+        var viewer = user("viewer-profile", "Viewer", "V");
+        viewer.setAccountUserId("viewer-account");
+        when(users.findByUserId("viewer-profile")).thenReturn(Optional.of(viewer));
+        when(access.requiresAuthenticatedActor()).thenReturn(true);
+        when(access.resolveActorUserId(authentication)).thenReturn("viewer-profile");
+        var hidden = asset();
+        hidden.setVisibility("Invitation only");
+        when(assets.findByOwnerUserIdOrderByUpdatedDateDesc("u1")).thenReturn(List.of(hidden));
+        var friends = mock(FriendshipFacts.class);
+        when(mongo.aggregate(any(Aggregation.class), eq("assets"), eq(Document.class)))
+                .thenAnswer(call -> {
+                    var match = call.getArgument(0, Aggregation.class).toPipeline(Aggregation.DEFAULT_CONTEXT).getFirst();
+                    assertThat(match.toJson()).contains("viewer-account");
+                    return new AggregationResults<Document>(List.of(), new Document());
+                });
+        var service = assetReadService(assets, users, friends, mongo, access);
+
+        SecurityContextHolder.getContext().setAuthentication(authentication);
+        try {
+            assertThat(service.queryAssets("u1")).isEmpty();
+            verify(assets).findByOwnerUserIdOrderByUpdatedDateDesc("viewer-account");
+            verify(assets, never()).findByOwnerUserIdOrderByUpdatedDateDesc("u1");
+            service.queryVisibleAssets("u1", AssetCatalog.TYPE_SUPPLIES, null);
+            service.queryVisibleAssetsPage("u1", AssetCatalog.TYPE_SUPPLIES, null, null, null, 0, 10, null, null);
+            var query = ArgumentCaptor.forClass(Query.class);
+            verify(mongo, times(2)).find(query.capture(), eq(Asset.class));
+            assertThat(query.getValue().getQueryObject().toJson()).contains("viewer-account");
+            verify(friends, never()).friendIds("u1");
+        } finally {
+            SecurityContextHolder.clearContext();
+        }
+    }
+
+    @Test
     void assetDetailUsesAuthenticatedViewerInsteadOfSpoofedOwnerParameter() {
         AssetsRepository assetsRepository = mock(AssetsRepository.class);
         UsersRepository usersRepository = mock(UsersRepository.class);
@@ -1224,6 +1264,8 @@ class AssetsServiceTest {
                 "manager-payment", "successor-payment", "u2", "u3", "asset-1", "event-1", "subevent-1"))
                 .thenReturn(replacement);
 
+        AccessControlService access = mock(AccessControlService.class);
+        when(access.requiresAuthenticatedActor()).thenReturn(true);
         AssetsService service = AssetTestSupport.wire(new AssetsService(
                 assetsRepository,
                 new com.raxim.myscoutee.domain.accounts.service.ProfileDirectoryService(usersRepository, null),
@@ -1237,10 +1279,11 @@ class AssetsServiceTest {
                 mock(AdminTelemetryService.class),
                 notificationOutboxService,
                 mock(ChatAttachmentLifecycleService.class),
-                mock(AccessControlService.class),
+                access,
                 mock(UserActivityCountersService.class), null, null, null, null, null));
         service.setActivitiesResourcesServiceProvider(activitiesResourcesServiceProvider);
 
+        when(access.resolveActorUserId(any())).thenReturn("u3");
         var rejected = service.applyMemberStatusChange(new AssetMemberStatusChangeRequestDto(
                 "asset-1",
                 "event-1",
@@ -1254,7 +1297,7 @@ class AssetsServiceTest {
         assertThat(rejected).isNull();
         verifyNoInteractions(paymentService);
 
-        var takenOver = service.applyMemberStatusChange(new AssetMemberStatusChangeRequestDto(
+        var takeover = new AssetMemberStatusChangeRequestDto(
                 "asset-1",
                 "event-1",
                 "subevent-1",
@@ -1263,7 +1306,12 @@ class AssetsServiceTest {
                 null,
                 "successor-payment",
                 "u2",
-                List.of("policy-1")));
+                List.of("policy-1"));
+        when(access.resolveActorUserId(any())).thenReturn("u4");
+        assertThat(service.applyMemberStatusChange(takeover)).isNull();
+        verifyNoInteractions(paymentService);
+        when(access.resolveActorUserId(any())).thenReturn("u3");
+        var takenOver = service.applyMemberStatusChange(takeover);
 
         assertThat(takenOver.status()).isEqualTo("accepted");
         assertThat(takenOver.acceptedMemberDelta()).isZero();
@@ -2371,6 +2419,13 @@ class AssetsServiceTest {
         assertThat(card.ownerReleasedAtIso()).isEmpty();
         assertThat(card.menuActions()).contains("edit", "delete");
         verify(mongoTemplate, org.mockito.Mockito.times(2)).updateFirst(any(), any(), eq(Asset.class));
+        var ownerFilter = ArgumentCaptor.forClass(Query.class);
+        var transfer = ArgumentCaptor.forClass(Update.class);
+        verify(mongoTemplate).updateMulti(ownerFilter.capture(), transfer.capture(), eq(AssetRequest.class));
+        assertThat(ownerFilter.getValue().getQueryObject()).containsEntry("ownerUserId", "u1")
+                .containsEntry("assetId", "asset-1");
+        assertThat(transfer.getValue().getUpdateObject().get("$set", org.bson.Document.class))
+                .containsEntry("ownerUserId", "u2");
         verify(activitiesResourcesService, never()).refreshResourceMetricsForScope(any(), any(), any());
     }
 

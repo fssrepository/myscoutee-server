@@ -6,7 +6,7 @@ import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.web.server.ResponseStatusException;
 import com.raxim.myscoutee.common.config.mongo.*;
-import com.raxim.myscoutee.domain.accounts.dto.AuthDtos.UserSessionLoginRequestDto;
+import com.raxim.myscoutee.domain.accounts.dto.SessionDtos.UserSessionLoginRequestDto;
 import com.raxim.myscoutee.domain.accounts.security.firebase.*;
 import com.raxim.myscoutee.domain.accounts.security.firebase.dto.*;
 import com.raxim.myscoutee.domain.platform.config.ConfigProperties;

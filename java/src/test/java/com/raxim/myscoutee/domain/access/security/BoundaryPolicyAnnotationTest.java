@@ -29,7 +29,7 @@ import com.raxim.myscoutee.domain.feedback.dto.FeedbackDtos.FeedbackSubmitReques
 import com.raxim.myscoutee.domain.feedback.dto.FeedbackDtos.FeedbackNoteRequestDto;
 import com.raxim.myscoutee.domain.feedback.dto.FeedbackDtos.FeedbackToggleRequestDto;
 import com.raxim.myscoutee.domain.events.dto.EventsDtos.EventStageActionRequestDto;
-import com.raxim.myscoutee.domain.help.dto.HelpCenterDtos.PrivacyConsentSaveRequestDto;
+import com.raxim.myscoutee.domain.help.dto.PrivacyConsentDtos.PrivacyConsentSaveRequestDto;
 import com.raxim.myscoutee.domain.media.dto.MediaDtos.MediaImageImportRequestDto;
 import com.raxim.myscoutee.domain.access.api.AccessPolicyKeys;
 import com.raxim.myscoutee.domain.access.api.RequiresPolicy;

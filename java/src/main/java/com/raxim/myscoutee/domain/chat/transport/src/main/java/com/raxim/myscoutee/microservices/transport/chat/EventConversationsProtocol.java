@@ -23,7 +23,7 @@ public final class EventConversationsProtocol {
     public record Status(Scope scope, String eventId, String status) {}
     public record Message(Scope scope, String chatId, String text, String systemType) {}
     public record Chat(Boolean resolved, String value) {}
-    public record Result(Boolean resolved, com.raxim.myscoutee.domain.chat.dto.ChatDtos.ChatMessageDto value) {}
+    public record Result(Boolean resolved, com.raxim.myscoutee.domain.chat.dto.ChatMessageDtos.ChatMessageDto value) {}
     public record Count(Long value) {}
     public static boolean valid(Event q) { return q != null && scope(q.scope()) && (q.participants() == null || ids(q.participants())); }
     public static boolean valid(Status q) { return q != null && scope(q.scope()) && text(q.eventId(),512) && text(q.status(),128); }

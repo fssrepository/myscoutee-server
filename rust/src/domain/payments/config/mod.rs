@@ -1,0 +1,2 @@
+mod event_checkout_basket_index_initializer;
+pub use event_checkout_basket_index_initializer::ensure_basket_indexes;

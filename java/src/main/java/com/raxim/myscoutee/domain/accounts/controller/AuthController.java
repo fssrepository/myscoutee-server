@@ -26,9 +26,9 @@ import com.raxim.myscoutee.domain.accounts.dto.AuthDtos.UserLocationEligibilityR
 import com.raxim.myscoutee.domain.accounts.dto.AuthDtos.UserLogoutRequestDto;
 import com.raxim.myscoutee.domain.accounts.dto.AuthDtos.UserRealtimeLongPollRequestDto;
 import com.raxim.myscoutee.domain.accounts.dto.AuthDtos.UserRealtimeLongPollResponseDto;
-import com.raxim.myscoutee.domain.accounts.dto.AuthDtos.UserSessionLoginRequestDto;
-import com.raxim.myscoutee.domain.accounts.dto.AuthDtos.UserSessionLoginResponseDto;
-import com.raxim.myscoutee.domain.accounts.dto.AuthDtos.UserSubmitActionResponseDto;
+import com.raxim.myscoutee.domain.accounts.dto.SessionDtos.UserSessionLoginRequestDto;
+import com.raxim.myscoutee.domain.accounts.dto.SessionDtos.UserSessionLoginResponseDto;
+import com.raxim.myscoutee.domain.accounts.dto.AccountLifecycleDtos.UserSubmitActionResponseDto;
 import com.raxim.myscoutee.domain.access.api.AccessPolicyKeys;
 import com.raxim.myscoutee.domain.access.api.RequiresPolicy;
 import com.raxim.myscoutee.domain.accounts.service.HomeUserProfileService;

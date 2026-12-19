@@ -16,7 +16,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
 
 import com.raxim.myscoutee.common.config.mongo.ScheduledMongoSessionRunner;
-import com.raxim.myscoutee.domain.notifications.api.NotificationJobs.Configuration;
+import com.raxim.myscoutee.domain.notifications.api.ScheduledJobs.Configuration;
 import com.raxim.myscoutee.domain.payments.document.SavedPaymentMethod;
 import com.raxim.myscoutee.domain.payments.repository.SavedPaymentMethodsRepository;
 import com.raxim.myscoutee.domain.notifications.api.NotificationDelivery;

@@ -7,7 +7,8 @@ plugins {
 }
 
 group = 'com.raxim'
-version = System.getenv('MYSCOUTEE_VERSION') ?: '1.5.2'
+version = System.getenv('MYSCOUTEE_VERSION') ?: '1.6.0'
+bootJar { archiveClassifier = 'java' }
 
 // JUnit compilation must never replace the classes used by the running dev app.
 def junitTasks = ['test', 'standardTest', 'embeddedTest', 'integrationTest',

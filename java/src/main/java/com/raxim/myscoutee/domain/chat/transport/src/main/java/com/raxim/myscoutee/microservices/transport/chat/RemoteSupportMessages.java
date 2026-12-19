@@ -15,7 +15,7 @@ public final class RemoteSupportMessages extends RemoteReadTransport implements 
             Duration requestTimeout, ObjectMapper mapper, MeterRegistry metrics) {
         super(origin, token, allowHttp, connectTimeout, requestTimeout, mapper, metrics); this.mapper = mapper;
     }
-    @Override public com.raxim.myscoutee.domain.chat.dto.ChatDtos.ChatMessageDto sendAdminSupportMessage(String targetUserId, String adminUserId, String adminName, String adminInitials, String text, String supportStatus, String stableMessageId) {
+    @Override public com.raxim.myscoutee.domain.chat.dto.ChatMessageDtos.ChatMessageDto sendAdminSupportMessage(String targetUserId, String adminUserId, String adminName, String adminInitials, String text, String supportStatus, String stableMessageId) {
         var command = new SupportMessagesProtocol.Send(SupportMessagesProtocol.Scope.current(), targetUserId, adminUserId, adminName, adminInitials, text, supportStatus, stableMessageId);
         if (!SupportMessagesProtocol.valid(command)) throw new IllegalArgumentException("Invalid support-messages request");
         byte[] bytes = mapper.writeValueAsBytes(command);
@@ -34,7 +34,7 @@ public final class RemoteSupportMessages extends RemoteReadTransport implements 
         }
     }
 
-    @Override public com.raxim.myscoutee.domain.chat.dto.ChatDtos.ChatMessageDto sendAdminSupportMessage(String targetUserId, String adminUserId, String adminName,
+    @Override public com.raxim.myscoutee.domain.chat.dto.ChatMessageDtos.ChatMessageDto sendAdminSupportMessage(String targetUserId, String adminUserId, String adminName,
             String adminInitials, String text, String supportStatus) {
         return sendAdminSupportMessage(targetUserId, adminUserId, adminName, adminInitials, text, supportStatus, null);
     }

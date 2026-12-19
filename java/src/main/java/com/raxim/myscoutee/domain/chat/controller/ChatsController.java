@@ -13,7 +13,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 import com.raxim.myscoutee.domain.chat.dto.ChatDtos.ChatDeviceDeleteRequestDto;
 import com.raxim.myscoutee.domain.chat.dto.ChatDtos.ChatDeviceUpsertRequestDto;
-import com.raxim.myscoutee.domain.chat.dto.ChatDtos.ChatMessageDto;
+import com.raxim.myscoutee.domain.chat.dto.ChatMessageDtos.ChatMessageDto;
 import com.raxim.myscoutee.domain.chat.dto.ChatDtos.ChatHeaderSyncResponseDto;
 import com.raxim.myscoutee.domain.chat.dto.ChatDtos.ChatMessageMutationRequestDto;
 import com.raxim.myscoutee.domain.chat.dto.ChatDtos.ChatMessagesPageResponseDto;

@@ -21,8 +21,8 @@ import org.springframework.web.server.ResponseStatusException;
 import com.raxim.myscoutee.domain.platform.config.ConfigProperties;
 import com.raxim.myscoutee.domain.email.config.EmailProperties;
 import com.raxim.myscoutee.domain.accounts.document.Users;
-import com.raxim.myscoutee.domain.accounts.dto.AuthDtos.FacebookDataDeletionResponseDto;
-import com.raxim.myscoutee.domain.accounts.dto.AuthDtos.UserSubmitActionResponseDto;
+import com.raxim.myscoutee.domain.accounts.dto.AccountLifecycleDtos.FacebookDataDeletionResponseDto;
+import com.raxim.myscoutee.domain.accounts.dto.AccountLifecycleDtos.UserSubmitActionResponseDto;
 import com.raxim.myscoutee.domain.accounts.repository.UsersRepository;
 
 import tools.jackson.databind.ObjectMapper;

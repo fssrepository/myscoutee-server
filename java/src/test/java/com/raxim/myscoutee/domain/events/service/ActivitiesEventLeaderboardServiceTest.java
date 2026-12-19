@@ -29,6 +29,8 @@ import com.raxim.myscoutee.domain.events.document.ActivitySubEventStageRuntime;
 import com.raxim.myscoutee.domain.events.document.ActivitySubEventStageRuntime.GroupResourceMetricRecord;
 import com.raxim.myscoutee.domain.events.document.EventLeaderboardEntry;
 import com.raxim.myscoutee.domain.events.dto.EventLeaderboardDtos.EventLeaderboardEntryUpsertRequestDto;
+import com.raxim.myscoutee.domain.events.dto.EventLeaderboardDtos.EventTournamentGroupUpsertRequestDto;
+import com.raxim.myscoutee.domain.events.dto.EventLeaderboardDtos.EventTournamentGroupDeleteRequestDto;
 import com.raxim.myscoutee.domain.events.dto.EventLeaderboardDtos.EventTournamentGroupsStateDto;
 import com.raxim.myscoutee.domain.events.document.SubEventItem;
 import com.raxim.myscoutee.common.dto.SharedDtos.ActivityMemberEntryDto;
@@ -669,6 +671,30 @@ class ActivitiesEventLeaderboardServiceTest {
         verify(eventLeaderboardEntriesRepository).save(entryCaptor.capture());
         assertThat(entryCaptor.getValue().getEventId()).isEqualTo(slotId);
         assertThat(entryCaptor.getValue().getScoreValue()).isEqualTo(4);
+    }
+
+    @Test
+    void tournamentGroupWritesRequireASlotOfTheManagedEvent() {
+        var service = new ActivitiesEventLeaderboardService(
+                activityEventsRepository, activitySubEventGroupsRepository, activitySubEventStageRuntimeRepository,
+                eventLeaderboardEntriesRepository, activitiesMembersService, accessControlService);
+        ActivityEvent parent = eventRecord("event-1", "host");
+        parent.setCreatorUserId("host");
+        ActivityEvent slot = eventRecord("foreign-slot", "other");
+        slot.setParentEventId("event-2");
+        when(activityEventsRepository.findBySourceId("event-1")).thenReturn(List.of(parent));
+        when(activityEventsRepository.findBySourceId("foreign-slot")).thenReturn(List.of(slot));
+
+        assertThatThrownBy(() -> service.saveTournamentGroup(new EventTournamentGroupUpsertRequestDto(
+                "host", "event-1", "foreign-slot", "sub-1", "group-1", "A", 2, 4)))
+                .isInstanceOf(org.springframework.web.server.ResponseStatusException.class)
+                .hasMessageContaining("403");
+        assertThatThrownBy(() -> service.deleteTournamentGroup(new EventTournamentGroupDeleteRequestDto(
+                "host", "event-1", "foreign-slot", "sub-1", "group-1")))
+                .isInstanceOf(org.springframework.web.server.ResponseStatusException.class)
+                .hasMessageContaining("403");
+        verify(activitySubEventStageRuntimeRepository, never()).save(any());
+        verify(activitySubEventGroupsRepository, never()).save(any());
     }
 
     private ActivityEvent eventRecord(String sourceId, String suffix) {

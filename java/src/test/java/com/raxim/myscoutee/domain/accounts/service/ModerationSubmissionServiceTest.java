@@ -46,8 +46,12 @@ class ModerationSubmissionServiceTest {
 
     @BeforeEach
     void setUp() {
+        var messages = new org.springframework.context.support.StaticMessageSource();
+        messages.addMessage("reports.can.only.be.submitted.for.an.event.organizer.or.a.member.you.shared.an.event.with", org.springframework.context.i18n.LocaleContextHolder.getLocale(),
+                "Reports can only be submitted for an event organizer or a member you shared an event with.");
+        messages.addMessage("account.report.duplicate", org.springframework.context.i18n.LocaleContextHolder.getLocale(), "Report already submitted.");
         service = new ModerationSubmissionService(new SelectedProfileService(users), chat,
-                events, members, feedback, reports, telemetry);
+                events, members, feedback, reports, telemetry, messages);
         service.bindRoleNotifications(notifications);
     }
 

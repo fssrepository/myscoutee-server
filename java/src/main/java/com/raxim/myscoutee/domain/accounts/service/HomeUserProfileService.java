@@ -85,7 +85,7 @@ import com.raxim.myscoutee.domain.accounts.dto.AuthDtos.UserLocationEligibilityR
 import com.raxim.myscoutee.domain.accounts.dto.AuthDtos.UserRealtimeCountersDto;
 import com.raxim.myscoutee.domain.accounts.dto.AuthDtos.UserRealtimeLongPollRequestDto;
 import com.raxim.myscoutee.domain.accounts.dto.AuthDtos.UserRealtimeLongPollResponseDto;
-import com.raxim.myscoutee.domain.accounts.dto.AuthDtos.UserSubmitActionResponseDto;
+import com.raxim.myscoutee.domain.accounts.dto.AccountLifecycleDtos.UserSubmitActionResponseDto;
 import com.raxim.myscoutee.domain.assets.dto.AssetsDtos.AssetTicketsPageDto;
 import com.raxim.myscoutee.domain.accounts.dto.ExperienceDtos.ExperienceEntryDto;
 import com.raxim.myscoutee.common.dto.SharedDtos.LocationCoordinatesDto;
@@ -408,7 +408,7 @@ public class HomeUserProfileService implements com.raxim.myscoutee.domain.accoun
             return null;
         }
         String email = safeText(firebasePrincipal.getEmail());
-        String name = admin ? adminDisplayName(email) : "Operator";
+        String name = admin ? ProfileStatusValues.adminDisplayName(email) : "Operator";
         UserActivitiesDto activities = toUserActivitiesDto(null, 0, 0);
         UserMenuCountersDto menuCounters = emptyMenuCounters();
         return new UserByIdResponseDto(
@@ -421,7 +421,7 @@ public class HomeUserProfileService implements com.raxim.myscoutee.domain.accoun
                 "",
                 List.of(),
                 "",
-                adminInitials(name),
+                ProfileStatusValues.adminInitials(name),
                 "man",
                 operator ? "Operator workspace" : "",
                 operator ? "Operator" : "",
@@ -1967,32 +1967,6 @@ public class HomeUserProfileService implements com.raxim.myscoutee.domain.accoun
                 List.of(),
                 List.of(),
                 List.of());
-    }
-
-    private String adminDisplayName(String email) {
-        String normalizedEmail = safeText(email);
-        if (!StringUtils.hasText(normalizedEmail)) {
-            return "Admin";
-        }
-        int atIndex = normalizedEmail.indexOf('@');
-        String localPart = atIndex > 0 ? normalizedEmail.substring(0, atIndex) : normalizedEmail;
-        String normalizedName = localPart.replaceAll("[^A-Za-z0-9]+", " ").trim();
-        return StringUtils.hasText(normalizedName) ? normalizedName : "Admin";
-    }
-
-    private String adminInitials(String name) {
-        String[] words = safeText(name).split("\\s+");
-        List<String> usableWords = java.util.Arrays.stream(words)
-                .filter(StringUtils::hasText)
-                .toList();
-        if (usableWords.isEmpty()) {
-            return "A";
-        }
-        if (usableWords.size() == 1) {
-            String word = usableWords.get(0);
-            return word.substring(0, Math.min(2, word.length())).toUpperCase();
-        }
-        return (usableWords.get(0).substring(0, 1) + usableWords.get(1).substring(0, 1)).toUpperCase();
     }
 
     private Users mergeUserDocument(Users current, UserDto user) {

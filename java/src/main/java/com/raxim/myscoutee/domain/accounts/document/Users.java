@@ -27,7 +27,10 @@ import org.springframework.data.mongodb.core.mapping.Document;
                 def = "{'name': 1, 'userId': 1}",
                 collation = "{ 'locale': 'en', 'strength': 2 }")
 })
-public class Users implements com.raxim.myscoutee.domain.accounts.api.WorkspaceProfile {
+public class Users implements com.raxim.myscoutee.domain.accounts.api.WorkspaceProfile,
+        com.raxim.myscoutee.domain.accounts.api.DeletableProfile,
+        com.raxim.myscoutee.domain.accounts.api.FirebaseProfile,
+        com.raxim.myscoutee.domain.accounts.api.NotificationProfile<Users.UserDeviceRecord> {
     private IntegrationAccess integrationAccess;
     public IntegrationAccess getIntegrationAccess() { return integrationAccess; }
     public void setIntegrationAccess(IntegrationAccess value) { integrationAccess = value; }
@@ -664,7 +667,7 @@ public class Users implements com.raxim.myscoutee.domain.accounts.api.WorkspaceP
         }
     }
 
-    public record UserNotificationPreferencesRecord(Boolean muted) {
+    public record UserNotificationPreferencesRecord(Boolean muted) implements com.raxim.myscoutee.domain.accounts.api.NotificationProfile.Preferences {
     }
 
     public record UserChatCountersRecord(

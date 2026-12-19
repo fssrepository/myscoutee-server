@@ -150,6 +150,20 @@ class PaymentServiceTest {
     }
 
     @Test
+    void pendingGatewayCheckoutsHaveIndependentSessionIds() {
+        Map<String, Payment> payments = new HashMap<>();
+        PaymentService service = paymentService(inMemoryRepository(payments), true, () -> "stripe");
+
+        var first = service.checkout(checkoutRequest("buyer-1", "event", 25d, "EUR"), "stripe");
+        var second = service.checkout(checkoutRequest("buyer-2", "event", 25d, "EUR"), "stripe");
+
+        assertThat(first.status()).isEqualTo("pending");
+        assertThat(second.id()).isNotBlank().isNotEqualTo(first.id());
+        assertThat(payments.get(first.id()).getUserId()).isEqualTo("buyer-1");
+        assertThat(payments.get(second.id()).getUserId()).isEqualTo("buyer-2");
+    }
+
+    @Test
     void disabledPaymentModeUsesDummySessionsWithoutCallingConfiguredProcessor() {
         Map<String, Payment> paymentsBySession = new HashMap<>();
         PaymentsRepository repository = inMemoryRepository(paymentsBySession);

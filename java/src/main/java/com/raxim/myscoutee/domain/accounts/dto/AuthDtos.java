@@ -3,14 +3,9 @@ package com.raxim.myscoutee.domain.accounts.dto;
 import java.util.List;
 import java.util.Map;
 
-import com.fasterxml.jackson.annotation.JsonProperty;
 import com.raxim.myscoutee.domain.assets.dto.AssetsDtos.AssetTicketsPageDto;
 import com.raxim.myscoutee.domain.accounts.dto.ExperienceDtos.ExperienceEntryDto;
 import com.raxim.myscoutee.common.dto.SharedDtos.LocationCoordinatesDto;
-
-import jakarta.validation.constraints.Email;
-import jakarta.validation.constraints.NotBlank;
-import jakarta.validation.constraints.Size;
 
 public final class AuthDtos {
     private AuthDtos() {
@@ -661,39 +656,8 @@ public final class AuthDtos {
             String userId) {
     }
 
-    public record UserSessionLoginRequestDto(
-            @NotBlank @Size(max = 128) String attemptId,
-            @Size(max = 32) String provider,
-            @Email @Size(max = 254) String email,
-            @JsonProperty(access = JsonProperty.Access.WRITE_ONLY)
-            @Size(max = 512) String password) {
-    }
-
-    public record AppSessionProfileDto(String id, String name, String email, String initials, String imageUrl) {}
-
-    public record AppSessionDto(String sessionId, String accessToken, String expiresAt, AppSessionProfileDto profile) {}
-
-    public record UserSessionLoginResponseDto(
-            boolean accepted,
-            boolean existingSession,
-            String outcome,
-            Integer activeSessionCount,
-            Integer maxActiveSessions,
-            String message,
-            AppSessionDto session) {
-    }
-
     public record UserDeleteRequestDto(
             String userId) {
     }
 
-    public record FacebookDataDeletionResponseDto(
-            String url,
-            String confirmation_code) {
-    }
-
-    public record UserSubmitActionResponseDto(
-            boolean submitted,
-            String message) {
-    }
 }

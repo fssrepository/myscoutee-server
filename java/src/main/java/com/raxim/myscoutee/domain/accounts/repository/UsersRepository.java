@@ -4,12 +4,12 @@ import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 
-import org.springframework.data.mongodb.repository.MongoRepository;
 import org.springframework.data.mongodb.repository.Query;
 
 import com.raxim.myscoutee.domain.accounts.document.Users;
 
-public interface UsersRepository extends MongoRepository<Users, String> {
+public interface UsersRepository extends PurgeProfiles<Users>, NotificationProfiles<Users>,
+        FirebaseProfiles<Users> {
     @Query("{ 'userId': ?0, '$or': [ { 'integrationAccess.revision': ?1 }, { 'integrationAccess': null, '$expr': { '$eq': [?1, 0] } } ] }")
     @org.springframework.data.mongodb.repository.Update("{ '$set': { 'integrationAccess': ?2 } }")
     long updateIntegrationAccess(String userId, long expectedRevision,
@@ -47,19 +47,6 @@ public interface UsersRepository extends MongoRepository<Users, String> {
     @org.springframework.data.mongodb.repository.Update("{ '$set': { 'interfaceMode': ?1 } }")
     long updateInterfaceMode(String userId, String interfaceMode);
 
-    Optional<Users> findByUserId(String userId);
-
-    Optional<Users> findFirstByEmail(String email);
-
-    Optional<Users> findFirstByFirebaseUid(String firebaseUid);
-
-    Optional<Users> findFirstByGoogleId(String googleId);
-
-    Optional<Users> findFirstByFacebookId(String facebookId);
-
-    List<Users> findByUserIdIn(Collection<String> userIds);
-
-    List<Users> findByEmailIn(Collection<String> emails);
 
     List<Users> findByProfileStatus(String profileStatus);
 
@@ -69,5 +56,4 @@ public interface UsersRepository extends MongoRepository<Users, String> {
 
     List<Users> findByPartitionKey(String partitionKey);
 
-    List<Users> findByProfileStatusAndDeletedAtIsoLessThanEqual(String profileStatus, String deletedAtIso);
 }

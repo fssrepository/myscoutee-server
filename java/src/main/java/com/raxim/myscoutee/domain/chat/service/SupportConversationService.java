@@ -25,7 +25,7 @@ import com.raxim.myscoutee.domain.chat.document.Chat.SupportCaseAssigneeRecord;
 import com.raxim.myscoutee.domain.chat.document.ChatMessage;
 import com.raxim.myscoutee.domain.chat.document.ChatMessage.ChatAvatarRecord;
 import com.raxim.myscoutee.domain.chat.dto.ChatDtos.ChatDto;
-import com.raxim.myscoutee.domain.chat.dto.ChatDtos.ChatMessageDto;
+import com.raxim.myscoutee.domain.chat.dto.ChatMessageDtos.ChatMessageDto;
 import com.raxim.myscoutee.domain.chat.mapper.ChatMessageMapper;
 import com.raxim.myscoutee.domain.chat.repository.ChatsRepository;
 import com.raxim.myscoutee.domain.chat.repository.ChatMessagesRepository;

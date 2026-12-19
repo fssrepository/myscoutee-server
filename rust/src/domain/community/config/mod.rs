@@ -1,0 +1,2 @@
+mod community_document_index_initializer;
+pub use community_document_index_initializer::ensure_indexes;

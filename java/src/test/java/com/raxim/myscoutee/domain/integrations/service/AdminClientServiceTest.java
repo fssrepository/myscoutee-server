@@ -113,7 +113,7 @@ class AdminClientServiceTest {
                 mock(com.raxim.myscoutee.domain.administration.service.AdminTelemetryScopeService.class),
                 new AdminGraphScienceService(mock(com.raxim.myscoutee.domain.affinity.repository.UserAffinityEdgesRepository.class),
                     mock(com.raxim.myscoutee.domain.affinity.repository.UserRatesRepository.class),
-                    new com.raxim.myscoutee.domain.events.service.MemberDirectoryService(mock(com.raxim.myscoutee.domain.events.repository.ActivityMembersRepository.class), null), new com.raxim.myscoutee.domain.accounts.service.ProfileDirectoryService(users, null))).refreshGraphScienceSnapshot();
+                    new com.raxim.myscoutee.domain.events.service.MemberDirectoryService(mock(com.raxim.myscoutee.domain.events.repository.ActivityMembersRepository.class), null), new com.raxim.myscoutee.domain.accounts.service.ProfileDirectoryService(users, null)), mock(org.springframework.context.MessageSource.class)).refreshGraphScienceSnapshot();
         assertEquals(Map.of("female", 3L), snapshot.getActiveProfileGenders());
     }
     @Test void administratorAccessIsRecheckedAndRemovedRolesAreDenied() {

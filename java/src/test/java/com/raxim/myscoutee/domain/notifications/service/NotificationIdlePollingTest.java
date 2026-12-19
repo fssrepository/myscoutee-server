@@ -41,7 +41,7 @@ class NotificationIdlePollingTest {
                 var config = new NotificationRuleConfig(); config.setEnabled(true);
                 when(admission.findRule("notification-outbox")).thenReturn(Optional.of(config));
                 when(admission.shouldRunScheduledRule(eq("notification-outbox"), any())).thenReturn(true);
-                ObjectProvider<NotificationRuleRegistryService> provider = mock(ObjectProvider.class);
+                ObjectProvider<NotificationRuleRegistry> provider = mock(ObjectProvider.class);
                 when(provider.getIfAvailable()).thenReturn(admission);
                 var worker = new NotificationOutboxWorkerService(new ConfigProperties(), null, null, null,
                         mongo, null, null, null, null, 50, 500, 5, 300000L, 60000L, 0, 24, null);

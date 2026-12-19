@@ -17,11 +17,11 @@ import com.raxim.myscoutee.domain.chat.document.ChatMessage.ChatMessageReactionR
 import com.raxim.myscoutee.domain.chat.document.ChatMessage.ChatMessageReplyRecord;
 import com.raxim.myscoutee.domain.chat.document.ChatMessage.ChatReadAvatarRecord;
 import com.raxim.myscoutee.domain.accounts.api.ProfileSummary;
-import com.raxim.myscoutee.domain.chat.dto.ChatDtos.ChatMessageAttachmentDto;
-import com.raxim.myscoutee.domain.chat.dto.ChatDtos.ChatMessageDto;
-import com.raxim.myscoutee.domain.chat.dto.ChatDtos.ChatMessageReactionDto;
-import com.raxim.myscoutee.domain.chat.dto.ChatDtos.ChatMessageReplyDto;
-import com.raxim.myscoutee.domain.chat.dto.ChatDtos.ChatReadAvatarDto;
+import com.raxim.myscoutee.domain.chat.dto.ChatMessageDtos.ChatMessageAttachmentDto;
+import com.raxim.myscoutee.domain.chat.dto.ChatMessageDtos.ChatMessageDto;
+import com.raxim.myscoutee.domain.chat.dto.ChatMessageDtos.ChatMessageReactionDto;
+import com.raxim.myscoutee.domain.chat.dto.ChatMessageDtos.ChatMessageReplyDto;
+import com.raxim.myscoutee.domain.chat.dto.ChatMessageDtos.ChatReadAvatarDto;
 import com.raxim.myscoutee.domain.accounts.api.ProfileSummaries;
 import com.raxim.myscoutee.domain.chat.api.SystemChatMessages;
 import com.raxim.myscoutee.domain.chat.service.ChatStreamEvent;

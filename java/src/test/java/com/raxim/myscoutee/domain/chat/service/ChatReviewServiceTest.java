@@ -38,6 +38,25 @@ class ChatReviewServiceTest {
         assertThat(result.title()).isEqualTo("Reported conversation");
         assertThat(result.messages()).extracting(com.raxim.myscoutee.domain.administration.dto.AdminDtos.AdminChatMessageDto::id).containsExactly("older", "message");
     }
+    @Test void previousCaseParticipantCannotAttachEvidenceFromAStoredChatCopy() {
+        var chat = chat();
+        when(chat.getChannelType()).thenReturn("case");
+        service.setAccessRestrictions(List.of((record, actor) -> !"case".equals(record.getChannelType())));
+
+        assertThat(service.reportEvidence("reporter", "target", "chat", "message")).isNull();
+        verifyNoInteractions(messages);
+    }
+
+    @Test void evidenceUsesTheSameMessageThatPassedTheAuthorCheck() {
+        chat();
+        var original = message("message", "target");
+        when(original.getText()).thenReturn("original");
+        when(messages.findByChatIdAndMessageId("chat", "message")).thenReturn(Optional.of(original));
+
+        assertThat(service.reportEvidence("reporter", "target", "chat", "message").text()).isEqualTo("original");
+        verify(messages).findByChatIdAndMessageId("chat", "message");
+    }
+
     private Chat chat() {
         var chat = mock(Chat.class); when(chat.getChatId()).thenReturn("chat"); when(chat.getMemberIds()).thenReturn(List.of("reporter", "target"));
         when(chats.findByOwnerUserIdAndChatId("reporter", "chat")).thenReturn(Optional.of(chat)); return chat;

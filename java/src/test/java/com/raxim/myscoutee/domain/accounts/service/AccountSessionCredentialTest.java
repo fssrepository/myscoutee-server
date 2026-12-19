@@ -15,6 +15,7 @@ import de.flapdoodle.embed.mongo.transitions.Mongod;
 import com.raxim.myscoutee.common.config.mongo.*;
 import com.raxim.myscoutee.domain.accounts.document.*;
 import com.raxim.myscoutee.domain.accounts.dto.AuthDtos.*;
+import com.raxim.myscoutee.domain.accounts.dto.SessionDtos.*;
 import com.raxim.myscoutee.domain.accounts.repository.*;
 import com.raxim.myscoutee.domain.accounts.security.firebase.*;
 import com.raxim.myscoutee.domain.accounts.security.firebase.dto.*;

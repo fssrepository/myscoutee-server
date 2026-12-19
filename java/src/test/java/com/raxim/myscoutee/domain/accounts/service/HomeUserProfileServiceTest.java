@@ -173,24 +173,28 @@ class HomeUserProfileServiceTest {
                 adminMenuCounterService,
                 accessControlService,
                 assetsService, affiliateService, new com.raxim.myscoutee.domain.groups.service.GroupDirectoryService(org.mockito.Mockito.mock(com.raxim.myscoutee.domain.groups.repository.CommunityGroupsRepository.class), null), null, null, null);
+        var messages = new org.springframework.context.support.StaticMessageSource();
+        messages.addMessage("reports.can.only.be.submitted.for.an.event.organizer.or.a.member.you.shared.an.event.with", org.springframework.context.i18n.LocaleContextHolder.getLocale(),
+                "Reports can only be submitted for an event organizer or a member you shared an event with.");
         submissions = new ModerationSubmissionService(new SelectedProfileService(usersRepository),
                 new com.raxim.myscoutee.domain.chat.service.ChatReviewService(chatsRepository, chatMessagesRepository),
                 new com.raxim.myscoutee.domain.events.service.EventOwnershipService(activityEventsRepository, null),
                 new com.raxim.myscoutee.domain.events.service.MemberDirectoryService(activityMembersRepository, null),
                 new com.raxim.myscoutee.domain.content.service.UserFeedbackService(userFeedbackSubmissionsRepository),
                 new com.raxim.myscoutee.domain.content.service.CommunityReportService(userReportSubmissionsRepository, adminTelemetryService),
-                adminTelemetryService);
+                adminTelemetryService, messages);
         var counters = new ProfileMenuCountersService(usersRepository, new SelectedProfileService(usersRepository));
+        messages.addMessage("account.login.region.unavailable", org.springframework.context.i18n.LocaleContextHolder.getLocale(), "region denied");
         var lifecycle = new AccountLifecycleService(usersRepository, userSessionActionsRepository,
                 new SelectedProfileService(usersRepository),
                 new ProfileStatusWork(usersRepository, org.mockito.Mockito.mock(org.springframework.data.mongodb.core.MongoTemplate.class),
                         java.util.List.of(affinityRecomputeTaskService::enqueueAdminStatusChanged), null),
                 accessControlService, adminTelemetryService, new ProfileReadStateService(counters, java.util.List.of(service)),
-                org.mockito.Mockito.mock(com.raxim.myscoutee.domain.platform.api.JobAudience.class), java.util.Optional.empty());
+                org.mockito.Mockito.mock(com.raxim.myscoutee.domain.platform.api.JobAudience.class), java.util.Optional.empty(), messages);
         org.springframework.test.util.ReflectionTestUtils.setField(service, "lifecycle", lifecycle);
         org.springframework.test.util.ReflectionTestUtils.setField(service, "locations", new AccountLocationService(
                 usersRepository, new SelectedProfileService(usersRepository), accessControlService,
-                countryPartitionService, regionSecurityProperties, new ProfileReadStateService(counters, java.util.List.of(service))));
+                countryPartitionService, regionSecurityProperties, new ProfileReadStateService(counters, java.util.List.of(service)), messages));
         org.springframework.test.util.ReflectionTestUtils.setField(service, "menuCounters", counters);
     }
 
@@ -1021,7 +1025,7 @@ class HomeUserProfileServiceTest {
         when(usersRepository.findByUserId("active")).thenReturn(Optional.of(active));
 
         assertThatThrownBy(() -> service.saveUserProfile(request))
-                .hasMessageContaining("country or region");
+                .hasMessageContaining("region denied");
 
         verify(usersRepository, never()).save(any(Users.class));
     }

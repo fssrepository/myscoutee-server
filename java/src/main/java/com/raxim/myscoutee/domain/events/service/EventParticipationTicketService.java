@@ -203,6 +203,7 @@ public class EventParticipationTicketService implements com.raxim.myscoutee.doma
             }
             String memberStatus = normalizeMemberStatus(member.getStatus());
             if ("deleted".equals(memberStatus)
+                    || "removed".equals(memberStatus)
                     || "suppressed".equals(memberStatus)
                     || "disqualified".equals(memberStatus)) {
                 continue;
@@ -631,8 +632,8 @@ public class EventParticipationTicketService implements com.raxim.myscoutee.doma
         if ("suppressed".equals(normalized)) {
             return "suppressed";
         }
-        if ("deleted".equals(normalized)) {
-            return "deleted";
+        if ("deleted".equals(normalized) || "removed".equals(normalized)) {
+            return normalized;
         }
         if ("disqualified".equals(normalized)) {
             return "disqualified";

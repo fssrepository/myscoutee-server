@@ -16,6 +16,7 @@ import com.raxim.myscoutee.domain.chat.api.EventConversations;
 import com.raxim.myscoutee.domain.chat.api.CaseConversations;
 import com.raxim.myscoutee.domain.chat.document.Chat;
 import com.raxim.myscoutee.domain.chat.dto.ChatDtos.*;
+import com.raxim.myscoutee.domain.chat.dto.ChatMessageDtos.ChatMessageDto;
 import com.raxim.myscoutee.domain.chat.repository.ChatsRepository;
 import com.raxim.myscoutee.domain.chat.service.ChatService.ChatCounterChange;
 import com.raxim.myscoutee.domain.accounts.api.ProfileSummaries;

@@ -10,7 +10,7 @@ import org.springframework.util.StringUtils;
 import com.raxim.myscoutee.domain.accounts.document.Users;
 import com.raxim.myscoutee.domain.accounts.dto.AuthDtos.UserFeedbackSubmitRequestDto;
 import com.raxim.myscoutee.domain.accounts.dto.AuthDtos.UserReportUserSubmitRequestDto;
-import com.raxim.myscoutee.domain.accounts.dto.AuthDtos.UserSubmitActionResponseDto;
+import com.raxim.myscoutee.domain.accounts.dto.AccountLifecycleDtos.UserSubmitActionResponseDto;
 import com.raxim.myscoutee.domain.administration.api.OperationalTelemetry;
 import com.raxim.myscoutee.domain.chat.api.ChatReview;
 import com.raxim.myscoutee.domain.content.api.UserFeedback;
@@ -30,6 +30,7 @@ public class ModerationSubmissionService {
     private static final String STATUS_PENDING = "pending";
     private static final String STATUS_DELETED = "deleted";
     private final SelectedProfileService selectedProfile;
+    private final AccountMessages messages;
     private final ChatReview chatReview;
     private final EventHomeReads activityEventsRepository;
     private final MemberDirectory activityMembersRepository;
@@ -41,7 +42,8 @@ public class ModerationSubmissionService {
     public ModerationSubmissionService(SelectedProfileService selectedProfile, ChatReview chatReview,
             EventHomeReads activityEventsRepository, MemberDirectory activityMembersRepository,
             UserFeedback userFeedbackSubmissionsRepository, UserReports userReportSubmissionsRepository,
-            OperationalTelemetry adminTelemetryService) {
+            OperationalTelemetry adminTelemetryService, org.springframework.context.MessageSource messageSource) {
+        this.messages = new AccountMessages(messageSource);
         this.selectedProfile = selectedProfile;
         this.chatReview = chatReview;
         this.activityEventsRepository = activityEventsRepository;
@@ -60,7 +62,7 @@ public class ModerationSubmissionService {
         Users currentUser = selectedProfile.resolveCurrentUser(request == null ? null : request.userId());
         String userId = normalizeId(currentUser == null ? null : currentUser.getId());
         if (!StringUtils.hasText(userId) || request == null) {
-            return new UserSubmitActionResponseDto(false, "Unable to send feedback.");
+            return new UserSubmitActionResponseDto(false, messages.text("account.feedback.error"));
         }
 
         String submissionId = userFeedbackSubmissionsRepository.submit(userId, safeText(request.category()), safeText(request.subject()), safeText(request.details()));
@@ -73,7 +75,7 @@ public class ModerationSubmissionService {
         Users currentUser = selectedProfile.resolveCurrentUser(request == null ? null : request.userId());
         String userId = normalizeId(currentUser == null ? null : currentUser.getId());
         if (!StringUtils.hasText(userId) || request == null) {
-            return new UserSubmitActionResponseDto(false, "Unable to submit report.");
+            return new UserSubmitActionResponseDto(false, messages.text("account.report.error"));
         }
 
         String targetUserId = normalizeId(request.targetUserId());
@@ -81,7 +83,7 @@ public class ModerationSubmissionService {
         if (!StringUtils.hasText(targetUserId)
                 || !StringUtils.hasText(eventId)
                 || userId.equals(targetUserId)) {
-            return new UserSubmitActionResponseDto(false, "Reports can only be submitted for an event organizer or a member you shared an event with.");
+            return new UserSubmitActionResponseDto(false, messages.text("reports.can.only.be.submitted.for.an.event.organizer.or.a.member.you.shared.an.event.with"));
         }
 
         Event eventRecord = resolvePreferredEventRecord(eventId);
@@ -90,14 +92,14 @@ public class ModerationSubmissionService {
         boolean sharedAcceptedEvent = reporterMembership != null && targetMembership != null;
         boolean reportableEventOrganizer = isReportableEventOrganizer(eventRecord, targetUserId);
         if (!sharedAcceptedEvent && !reportableEventOrganizer) {
-            return new UserSubmitActionResponseDto(false, "Reports can only be submitted for an event organizer or a member you shared an event with.");
+            return new UserSubmitActionResponseDto(false, messages.text("reports.can.only.be.submitted.for.an.event.organizer.or.a.member.you.shared.an.event.with"));
         }
 
         String requestMemberEntryId = normalizeId(request.memberEntryId());
         String resolvedTargetMemberEntryId = resolveActivityMemberEntryId(targetMembership);
         if (StringUtils.hasText(requestMemberEntryId)
                 && !requestMemberEntryId.equals(resolvedTargetMemberEntryId)) {
-            return new UserSubmitActionResponseDto(false, "Reports can only be submitted for an event organizer or a member you shared an event with.");
+            return new UserSubmitActionResponseDto(false, messages.text("reports.can.only.be.submitted.for.an.event.organizer.or.a.member.you.shared.an.event.with"));
         }
 
         String sourceType = normalizeOptionalText(request.sourceType());
@@ -110,7 +112,7 @@ public class ModerationSubmissionService {
         if (StringUtils.hasText(chatId) || "chat".equalsIgnoreCase(safeText(sourceType))) {
             var reportedChat = chatReview.reportEvidence(userId, targetUserId, chatId, messageId);
             if (reportedChat == null) {
-                return new UserSubmitActionResponseDto(false, "Reports can only include chat messages you can view.");
+                return new UserSubmitActionResponseDto(false, messages.text("account.report.chat.visibility"));
             }
             chatId = normalizeOptionalText(reportedChat.chatId());
             messageId = normalizeOptionalText(reportedChat.messageId());
@@ -131,7 +133,7 @@ public class ModerationSubmissionService {
                 messageId,
                 assetId);
         if (userReportSubmissionsRepository.exists(reportSyncKey)) {
-            return new UserSubmitActionResponseDto(true, "Report already submitted.");
+            return new UserSubmitActionResponseDto(true, messages.text("account.report.duplicate"));
         }
 
         var submission = userReportSubmissionsRepository.submit(new com.raxim.myscoutee.domain.content.api.UserReports.ReportDraft(
@@ -152,7 +154,7 @@ public class ModerationSubmissionService {
                 messageId,
                 assetId,
                 assetType));
-        if (submission.duplicate()) return new UserSubmitActionResponseDto(true, "Report already submitted.");
+        if (submission.duplicate()) return new UserSubmitActionResponseDto(true, messages.text("account.report.duplicate"));
         if (roleNotifications != null) roleNotifications.moderationSubmitted("report-submitted", submission.id());
         adminTelemetryService.record("report.submitted", "moderation", submission.id(), userId);
         return new UserSubmitActionResponseDto(true, null);

@@ -1,0 +1,2 @@
+mod campaigns_media_index_initializer;
+pub use campaigns_media_index_initializer::ensure_indexes;

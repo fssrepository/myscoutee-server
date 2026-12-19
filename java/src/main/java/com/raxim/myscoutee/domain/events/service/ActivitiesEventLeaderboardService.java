@@ -272,7 +272,9 @@ public class ActivitiesEventLeaderboardService {
                 ? loadEventDocuments(normalizedEventId)
                 : documents;
         ActivityEvent canonical = resolvePreferredEvent(permissionDocuments.isEmpty() ? documents : permissionDocuments);
-        if (!canManageTournamentGroups(actorUserId, canonical)) {
+        ActivityEvent ownerEvent = resolvePreferredEvent(documents);
+        if (!canManageTournamentGroups(actorUserId, canonical)
+                || !matchesGroupOwner(normalizedEventId, ownerSourceId, canonical, ownerEvent)) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Authenticated user is not allowed to manage tournament groups for this event.");
         }
 
@@ -280,7 +282,6 @@ public class ActivitiesEventLeaderboardService {
         int capacityMin = Math.max(0, request.capacityMin() == null ? 0 : request.capacityMin());
         int capacityMax = Math.max(capacityMin, request.capacityMax() == null ? capacityMin : request.capacityMax());
         String nowIso = Instant.now().toString();
-        ActivityEvent ownerEvent = resolvePreferredEvent(documents);
         ActivityEvent definitionEvent = ownerEvent == null ? canonical : ownerEvent;
         SubEventItem stage = resolveSubEvent(definitionEvent, normalizedSubEventId);
         ActivitySubEventStageRuntime runtimeRecord = upsertStageRuntimeGroupsCount(
@@ -338,12 +339,13 @@ public class ActivitiesEventLeaderboardService {
                 ? loadEventDocuments(normalizedEventId)
                 : documents;
         ActivityEvent canonical = resolvePreferredEvent(permissionDocuments.isEmpty() ? documents : permissionDocuments);
-        if (!canManageTournamentGroups(actorUserId, canonical)) {
+        ActivityEvent ownerEvent = resolvePreferredEvent(documents);
+        if (!canManageTournamentGroups(actorUserId, canonical)
+                || !matchesGroupOwner(normalizedEventId, ownerSourceId, canonical, ownerEvent)) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Authenticated user is not allowed to manage tournament groups for this event.");
         }
 
         String nowIso = Instant.now().toString();
-        ActivityEvent ownerEvent = resolvePreferredEvent(documents);
         ActivityEvent definitionEvent = ownerEvent == null ? canonical : ownerEvent;
         SubEventItem stage = resolveSubEvent(definitionEvent, normalizedSubEventId);
         ActivitySubEventStageRuntime runtimeRecord = upsertStageRuntimeGroupsCount(
@@ -1520,6 +1522,16 @@ public class ActivitiesEventLeaderboardService {
             }
         }
         return preferred;
+    }
+
+    private boolean matchesGroupOwner(String eventId, String ownerId, ActivityEvent parent, ActivityEvent owner) {
+        if (eventId.isEmpty() || eventId.equals(ownerId)) {
+            return true;
+        }
+        // Virtual slots do not have a document until they are materialized.
+        return owner == null ? ownerId.startsWith(eventId + ":slot:")
+                : eventId.equals(normalizeId(owner.getParentEventId()))
+                        && Objects.equals(parent.getWorkspaceGroupId(), owner.getWorkspaceGroupId());
     }
 
     private boolean canManageTournamentGroups(String requestedActorUserId, ActivityEvent event) {

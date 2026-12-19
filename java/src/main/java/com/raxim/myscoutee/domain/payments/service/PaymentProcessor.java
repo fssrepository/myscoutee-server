@@ -70,7 +70,7 @@ public interface PaymentProcessor extends PaymentGateway {
 
     default EventCheckoutSessionDto checkout(EventCheckoutRequestDto request) {
         return new EventCheckoutSessionDto(
-                "pending",
+                "pay_" + java.util.UUID.randomUUID(),
                 getType(),
                 "gateway",
                 "pending",

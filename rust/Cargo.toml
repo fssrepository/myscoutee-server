@@ -1,0 +1,35 @@
+[package]
+name = "myscoutee-server"
+version = "1.6.0-rust"
+edition = "2024"
+publish = false
+
+[dependencies]
+myscoutee-base = { path = "../../myscoutee-base/server/rust", version = "=1.6.0-rust" }
+tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
+mongodb = "3"
+futures-util = "0.3"
+axum = "0.8"
+base64 = "0.22"
+ring = "0.17"
+num-bigint = "0.4"
+num-integer = "0.1"
+voprf = { version = "0.5.0", default-features = false }
+p256 = { version = "0.13", default-features = false, features = ["hash2curve", "voprf"] }
+rand_core = { version = "0.6", features = ["getrandom"] }
+libc = "0.2"
+zeroize = "1"
+subtle = "2"
+quick-xml = "0.38"
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"] }
+percent-encoding = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+time = "0.3"
+chrono = { version = "0.4", default-features = false, features = ["std"] }
+chrono-tz = "0.10"
+uuid = { version = "1", features = ["v4"] }
+unicode-normalization = "0.1"
+markup5ever_rcdom = "0.40.1"
+html5ever = "0.40.1"
+croner = "5.1"

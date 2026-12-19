@@ -37,7 +37,7 @@ class ChatWebSocketSessionRegistryTest {
             for (String id : List.of("contact", "event", "c-case-example", "campaign")) {
                 var session = session(id);
                 registry.register(id, "viewer", session);
-                registry.broadcast(ChatStreamEvent.typing(id, "sender", "Sender", "S", null, true));
+                registry.broadcast(ChatStreamEvent.typing(id, "sender", "Sender", "S", null, true), MongoSessionMode.REAL);
                 verify(session).sendMessage(argThat(message -> message instanceof TextMessage text
                         && text.getPayload().contains("\"chatId\":\"" + id + "\"")));
                 verify(session, never()).close(any());
@@ -63,13 +63,17 @@ class ChatWebSocketSessionRegistryTest {
             registry.register("c-case-example", "rejected", rejected);
             MongoSessionModeContext.set(MongoSessionMode.DEMO);
             registry.register("c-case-example", "demo", demo);
-            registry.broadcast(ChatStreamEvent.typing("c-case-example", "sender", "Sender", "S", null, true));
+            registry.broadcast(ChatStreamEvent.typing("c-case-example", "sender", "Sender", "S", null, true), MongoSessionMode.REAL);
             verify(audience).members("c-case-example", MongoSessionMode.REAL);
+            verify(audience, never()).members("c-case-example", MongoSessionMode.DEMO);
+            verify(demo, never()).sendMessage(any());
+            registry.broadcast(ChatStreamEvent.typing("c-case-example", "sender", "Sender", "S", null, true), MongoSessionMode.DEMO);
             verify(audience).members("c-case-example", MongoSessionMode.DEMO);
-            verify(real).sendMessage(any(TextMessage.class));
+            verify(real, times(1)).sendMessage(any(TextMessage.class));
             verify(demo).sendMessage(any(TextMessage.class));
             verify(rejected, never()).sendMessage(any());
             verify(rejected).close(CloseStatus.NOT_ACCEPTABLE);
+            MongoSessionModeContext.set(MongoSessionMode.REAL);
             assertThat(registry.isUserConnected("c-case-example", "rejected")).isFalse();
         } finally { registry.shutdownBroadcastExecutor(); }
     }
@@ -84,7 +88,7 @@ class ChatWebSocketSessionRegistryTest {
             when(audience.members(eq("c-case-example"), any())).thenThrow(new IllegalStateException("owner unavailable"));
             var session = session("viewer");
             registry.register("c-case-example", "viewer", session);
-            assertThatThrownBy(() -> registry.broadcast(ChatStreamEvent.typing("c-case-example", "sender", "Sender", "S", null, true)))
+            assertThatThrownBy(() -> registry.broadcast(ChatStreamEvent.typing("c-case-example", "sender", "Sender", "S", null, true), MongoSessionMode.REAL))
                     .isInstanceOf(IllegalStateException.class).hasMessage("owner unavailable");
             verify(session, never()).sendMessage(any());
         } finally { registry.shutdownBroadcastExecutor(); }

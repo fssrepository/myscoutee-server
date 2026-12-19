@@ -5,11 +5,11 @@ import java.util.LinkedHashSet;
 import java.util.List;
 
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
-import org.springframework.security.core.userdetails.UserDetails;
+import com.raxim.myscoutee.domain.accounts.api.SessionPrincipal;
 
 import com.raxim.myscoutee.domain.accounts.document.Users;
 
-public class FirebasePrincipal implements UserDetails, com.raxim.myscoutee.domain.accounts.api.AccountIdentity {
+public class FirebasePrincipal implements SessionPrincipal, com.raxim.myscoutee.domain.accounts.api.AccountIdentity {
     private final String userId;
     private final String email;
     private final List<String> authorities;
@@ -95,6 +95,11 @@ public class FirebasePrincipal implements UserDetails, com.raxim.myscoutee.domai
     }
 
     public com.raxim.myscoutee.domain.accounts.api.WorkspaceProfile profileView() { return user; }
+
+    @Override
+    public FirebasePrincipal forProfile(SessionPrincipal.Profile profile, List<String> roles) {
+        return new FirebasePrincipal(profile.getUserId(), getEmail(), roles, (Users) profile, isEmailVerified());
+    }
 
     public Users getUser() {
         return user;

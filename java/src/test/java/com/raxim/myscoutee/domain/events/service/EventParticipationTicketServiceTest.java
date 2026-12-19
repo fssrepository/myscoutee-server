@@ -98,6 +98,19 @@ class EventParticipationTicketServiceTest {
     }
 
     @Test
+    void removedParticipantIsExcludedFromTicketHoldersAndGetsNoNewOverlay() {
+        ActivityEvent canonical = ticketEvent(CREATOR_ID);
+        when(activityEventsRepository.findBySourceId(EVENT_ID)).thenReturn(List.of(canonical));
+        when(activityMembersRepository.findByOwnerTypeAndOwnerId("event", EVENT_ID))
+                .thenReturn(List.of(member(PARTICIPANT_ID, "removed")));
+
+        service.syncParticipationTicketsForEvent(EVENT_ID);
+
+        verify(eventTicketService).synchronizeForEvent(eq(canonical), eq(Set.of()), any(Instant.class));
+        verify(activityEventsRepository, never()).saveAll(org.mockito.ArgumentMatchers.anyList());
+    }
+
+    @Test
     void approvedParticipantIsPassedToPhysicalTicketCreation() {
         ActivityEvent canonical = ticketEvent(CREATOR_ID);
         when(activityEventsRepository.findBySourceId(EVENT_ID)).thenReturn(List.of(canonical));

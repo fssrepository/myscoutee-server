@@ -204,7 +204,7 @@ public class AssetsService implements com.raxim.myscoutee.domain.assets.api.Asse
     }
 
     public List<AssetDto> queryAssets(String userId) {
-        String normalizedUserId = effectiveActorUserId(userId);
+        String normalizedUserId = effectiveReadActorUserId(userId);
         if (!StringUtils.hasText(normalizedUserId)) {
             return List.of();
         }
@@ -419,7 +419,7 @@ public class AssetsService implements com.raxim.myscoutee.domain.assets.api.Asse
     }
 
     public List<AssetDto> queryVisibleAssets(String userId, String type, String category) {
-        String normalizedUserId = effectiveActorUserId(userId);
+        String normalizedUserId = effectiveReadActorUserId(userId);
         String normalizedType = normalizeAssetType(type);
         String normalizedCategory = safeText(category);
         if (!StringUtils.hasText(normalizedUserId) || !StringUtils.hasText(normalizedType)) {
@@ -449,7 +449,7 @@ public class AssetsService implements com.raxim.myscoutee.domain.assets.api.Asse
             Integer pageSize,
             String cursor,
             String order) {
-        String normalizedUserId = effectiveActorUserId(userId);
+        String normalizedUserId = effectiveReadActorUserId(userId);
         String normalizedType = normalizeAssetType(type);
         String normalizedCategory = safeText(category);
         if (!StringUtils.hasText(normalizedUserId) || !StringUtils.hasText(normalizedType)) {
@@ -695,6 +695,11 @@ public class AssetsService implements com.raxim.myscoutee.domain.assets.api.Asse
                 || !StringUtils.hasText(subEventId)
                 || !StringUtils.hasText(actorUserId)
                 || (!"join".equals(action) && !"leave".equals(action) && !"take-over".equals(action))) {
+            return null;
+        }
+
+        if (accessControlService.requiresAuthenticatedActor()
+                && !actorUserId.equals(accessControlService.resolveActorUserId(SecurityContextHolder.getContext().getAuthentication()))) {
             return null;
         }
 
@@ -1305,6 +1310,9 @@ public class AssetsService implements com.raxim.myscoutee.domain.assets.api.Asse
         if (!updateAssetTakeOverIfSnapshotCurrent(current, next)) {
             return null;
         }
+        mongoTemplate.updateMulti(Query.query(Criteria.where("assetId").is(normalizedAssetId)
+                        .and("ownerUserId").is(current.getOwnerUserId())),
+                new Update().set("ownerUserId", normalizedUserId), AssetRequest.class);
         lifecycleWork.deliver(next);
         return toAssetDto(next, resolveOwnersByUserId(List.of(next)), normalizedUserId);
     }
@@ -5109,7 +5117,7 @@ public class AssetsService implements com.raxim.myscoutee.domain.assets.api.Asse
         }
         return StringUtils.hasText(authenticatedUserId)
                 ? authenticatedUserId
-                : normalizeId(requestedUserId);
+                : accountUserId(requestedUserId);
     }
 
     private String normalizeAssetType(String type) {

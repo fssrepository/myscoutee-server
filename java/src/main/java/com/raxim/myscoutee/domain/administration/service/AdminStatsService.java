@@ -47,12 +47,14 @@ public class AdminStatsService {
     private final AdministrativeActors adminActors;
     private final AdminTelemetryScopeService telemetryScope;
     private final GraphScience adminGraphScienceService;
+    private final org.springframework.context.MessageSource messages;
 
     public AdminStatsService(
             AdminStatsRepository adminStatsRepository,
             ProfileStatistics profileStatistics,
             AdministrativeActors adminActors, AdminTelemetryScopeService telemetryScope,
-            GraphScience adminGraphScienceService) {
+            GraphScience adminGraphScienceService, org.springframework.context.MessageSource messages) {
+        this.messages = messages;
         this.adminStatsRepository = adminStatsRepository;
         this.profileStatistics = profileStatistics;
         this.adminActors = adminActors;
@@ -610,12 +612,14 @@ public class AdminStatsService {
 
     private String profileVisibilityCaption(Map<String, Long> profileVisibilityCounts) {
         Map<String, Long> counts = profileVisibilityCounts == null ? Map.of() : profileVisibilityCounts;
-        return String.format(
-                Locale.US,
-                "Public %d · Friends %d · Host %d",
-                counts.getOrDefault("public", 0L),
-                counts.getOrDefault("friends only", 0L),
-                counts.getOrDefault("host only", 0L));
+        return message("stats.kpi.profile.visibility.caption")
+                .replace("{public}", counts.getOrDefault("public", 0L).toString())
+                .replace("{friends}", counts.getOrDefault("friends only", 0L).toString())
+                .replace("{host}", counts.getOrDefault("host only", 0L).toString());
+    }
+
+    private String message(String key) {
+        return messages.getMessage(key, null, "", org.springframework.context.i18n.LocaleContextHolder.getLocale());
     }
 
     private void trimDailyMaps(
@@ -739,7 +743,7 @@ public class AdminStatsService {
     }
 
     private String formatTenths(long value) {
-        return value <= 0L ? "n/a" : String.format(Locale.US, "%.1f", value / 10d);
+        return value <= 0L ? message("stats.graph.value.unavailable") : String.format(Locale.US, "%.1f", value / 10d);
     }
 
     private Map<String, Long> safeMap(Map<String, Long> values) {

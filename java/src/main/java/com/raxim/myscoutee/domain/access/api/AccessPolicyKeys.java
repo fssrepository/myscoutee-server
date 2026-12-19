@@ -143,12 +143,12 @@ public final class AccessPolicyKeys {
     public static final String USER_PROFILE_DELETE = "user.profile.delete";
 
     // 48. User may upload own media.
-    public static final String USER_MEDIA_UPLOAD = "user.media.upload";
+    public static final String USER_MEDIA_UPLOAD = MediaPolicyKeys.USER_MEDIA_UPLOAD;
 
     // 49. User may import media for own object.
-    public static final String USER_MEDIA_IMPORT = "user.media.import";
+    public static final String USER_MEDIA_IMPORT = MediaPolicyKeys.USER_MEDIA_IMPORT;
 
-    public static final String MEDIA_READ = "media.read";
+    public static final String MEDIA_READ = MediaPolicyKeys.MEDIA_READ;
 
     // 50. User may submit own privacy consent.
     public static final String PRIVACY_CONSENT_SUBMIT = "privacy.consent.submit";

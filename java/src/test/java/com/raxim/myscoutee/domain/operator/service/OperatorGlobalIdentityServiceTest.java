@@ -1,5 +1,6 @@
 package com.raxim.myscoutee.domain.operator.service;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.anyCollection;
 import static org.mockito.Mockito.mock;
@@ -15,6 +16,8 @@ import org.junit.jupiter.api.Test;
 
 import com.raxim.myscoutee.domain.accounts.document.Users;
 import com.raxim.myscoutee.domain.operator.repository.GlobalIdentityLinkStateRepository;
+import com.raxim.myscoutee.domain.operator.document.GlobalIdentityLinkState;
+import com.raxim.myscoutee.domain.operator.document.GlobalIdentityLinkState.ConsentEvidence;
 import com.raxim.myscoutee.domain.accounts.repository.PrivacyConsentsRepository;
 import com.raxim.myscoutee.domain.accounts.repository.UsersRepository;
 import com.raxim.myscoutee.domain.registry.dto.RegistryRegisteredState.RegisteredRuntime;
@@ -25,6 +28,26 @@ import tools.jackson.databind.ObjectMapper;
 
 @org.junit.jupiter.api.Tag("standard")
 class OperatorGlobalIdentityServiceTest {
+
+    @Test
+    void verifiesTheOriginalAcceptanceWithoutLookingUpTheCurrentRevision() {
+        var consents = mock(PrivacyConsentsRepository.class);
+        var service = new OperatorGlobalIdentityService(RegistryRuntimeTestSupport.resolver(),
+                mock(GlobalIdentityLinkStateRepository.class),
+                new com.raxim.myscoutee.domain.accounts.service.ProfileDirectoryService(mock(UsersRepository.class), null),
+                new com.raxim.myscoutee.domain.accounts.service.AccountConsentService(consents),
+                mock(ObjectMapper.class));
+        var state = new GlobalIdentityLinkState();
+        var evidence = new ConsentEvidence("privacy", 2, "2026-03-01T10:00:00Z");
+        state.setConsentEvidence(evidence);
+        state.setConsentEvidenceNonce("consent_random");
+        state.setConsentEvidenceCommitment(OperatorGlobalIdentityService.consentCommitment(
+                evidence, state.getConsentEvidenceNonce()));
+        assertThat(service.validConsentEvidence(state)).isTrue();
+        state.setConsentEvidence(new ConsentEvidence("privacy", 3, evidence.acceptedAtIso()));
+        assertThat(service.validConsentEvidence(state)).isFalse();
+        verifyNoInteractions(consents);
+    }
 
     @Test
     void qualifiedUserRequiresTheExistingPrivacyAcceptance() {

@@ -42,7 +42,7 @@ public final class RemoteEventConversations extends RemoteReadTransport implemen
                 "event-conversations.status", EventConversationsProtocol.MAX_RESPONSE_BYTES, v -> v.value() != null && v.value() >= 0);
         return result.value();
     }
-    @Override public com.raxim.myscoutee.domain.chat.dto.ChatDtos.ChatMessageDto postSystemMessage(String chatId, String text, String systemType) {
+    @Override public com.raxim.myscoutee.domain.chat.dto.ChatMessageDtos.ChatMessageDto postSystemMessage(String chatId, String text, String systemType) {
         var command = new EventConversationsProtocol.Message(EventConversationsProtocol.Scope.current(), chatId, text, systemType);
         if (!EventConversationsProtocol.valid(command)) throw new IllegalArgumentException("Invalid event-conversations request");
         byte[] bytes = mapper.writeValueAsBytes(command);
@@ -51,7 +51,7 @@ public final class RemoteEventConversations extends RemoteReadTransport implemen
                 "event-conversations.post", EventConversationsProtocol.MAX_RESPONSE_BYTES, v -> Boolean.TRUE.equals(v.resolved()));
         return result.value();
     }
-    @Override public com.raxim.myscoutee.domain.chat.dto.ChatDtos.ChatMessageDto ensureInitialSystemMessage(String chatId, String text, String systemType) {
+    @Override public com.raxim.myscoutee.domain.chat.dto.ChatMessageDtos.ChatMessageDto ensureInitialSystemMessage(String chatId, String text, String systemType) {
         var command = new EventConversationsProtocol.Message(EventConversationsProtocol.Scope.current(), chatId, text, systemType);
         if (!EventConversationsProtocol.valid(command)) throw new IllegalArgumentException("Invalid event-conversations request");
         byte[] bytes = mapper.writeValueAsBytes(command);

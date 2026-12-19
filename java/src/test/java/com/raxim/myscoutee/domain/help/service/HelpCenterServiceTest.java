@@ -33,7 +33,7 @@ import com.raxim.myscoutee.domain.help.document.HelpCenterAuditEntry;
 import com.raxim.myscoutee.domain.help.document.HelpCenterRevision;
 import com.raxim.myscoutee.domain.help.dto.HelpCenterDtos.HelpCenterRevisionSaveRequestDto;
 import com.raxim.myscoutee.domain.help.dto.HelpCenterDtos.HelpCenterSectionDto;
-import com.raxim.myscoutee.domain.help.dto.HelpCenterDtos.PrivacyConsentSaveRequestDto;
+import com.raxim.myscoutee.domain.help.dto.PrivacyConsentDtos.PrivacyConsentSaveRequestDto;
 import com.raxim.myscoutee.domain.help.repository.HelpCenterAuditRepository;
 import com.raxim.myscoutee.domain.help.repository.HelpCenterGuideFieldsRepository;
 import com.raxim.myscoutee.domain.help.repository.HelpCenterRevisionsRepository;
@@ -71,7 +71,7 @@ class HelpCenterServiceTest {
                 new com.raxim.myscoutee.domain.accounts.service.AccountConsentService(privacyConsentsRepository),
                 adminTelemetryService,
                 appSettingsService,
-                accessControlService, null);
+                accessControlService, null, new org.springframework.context.support.StaticMessageSource());
         org.springframework.test.util.ReflectionTestUtils.setField(service, "adminModerationService", org.mockito.Mockito.mock(AdministrativeActors.class));
     }
 

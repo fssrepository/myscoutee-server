@@ -1,5 +1,5 @@
 [versions]
-base = "1.5.0"
+base = "1.6.0-java"
 spring-boot = "4.0.8"
 dependency-management = "1.1.7"
 sonar = "4.2.1.3168"

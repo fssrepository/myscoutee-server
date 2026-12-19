@@ -70,15 +70,15 @@ import com.raxim.myscoutee.domain.chat.dto.ChatDtos.ChatDeviceDeleteRequestDto;
 import com.raxim.myscoutee.domain.chat.dto.ChatDtos.ChatDeviceUpsertRequestDto;
 import com.raxim.myscoutee.domain.chat.dto.ChatDtos.ChatDto;
 import com.raxim.myscoutee.domain.chat.dto.ChatDtos.ChatHeaderSyncResponseDto;
-import com.raxim.myscoutee.domain.chat.dto.ChatDtos.ChatMessageDto;
+import com.raxim.myscoutee.domain.chat.dto.ChatMessageDtos.ChatMessageDto;
 import com.raxim.myscoutee.domain.chat.dto.ChatDtos.ChatMemberDto;
 import com.raxim.myscoutee.domain.chat.dto.ChatDtos.ChatMembersPageResponseDto;
-import com.raxim.myscoutee.domain.chat.dto.ChatDtos.ChatMessageAttachmentDto;
-import com.raxim.myscoutee.domain.chat.dto.ChatDtos.ChatMessageReplyDto;
+import com.raxim.myscoutee.domain.chat.dto.ChatMessageDtos.ChatMessageAttachmentDto;
+import com.raxim.myscoutee.domain.chat.dto.ChatMessageDtos.ChatMessageReplyDto;
 import com.raxim.myscoutee.domain.chat.dto.ChatDtos.ChatMessagesPageResponseDto;
 import com.raxim.myscoutee.domain.chat.dto.ChatDtos.ChatPageResponseDto;
-import com.raxim.myscoutee.domain.chat.dto.ChatDtos.ChatReadAvatarDto;
-import com.raxim.myscoutee.domain.chat.dto.ChatDtos.ChatReadReceiptDto;
+import com.raxim.myscoutee.domain.chat.dto.ChatMessageDtos.ChatReadAvatarDto;
+import com.raxim.myscoutee.domain.chat.dto.ChatMessageDtos.ChatReadReceiptDto;
 import com.raxim.myscoutee.domain.accounts.dto.AuthDtos.UserMenuCountersDto;
 import com.raxim.myscoutee.domain.chat.repository.ChatMessagesRepository;
 import com.raxim.myscoutee.domain.chat.repository.ChatsRepository;
@@ -91,7 +91,8 @@ import com.raxim.myscoutee.domain.chat.mapper.ChatMessageMapper;
 import com.raxim.myscoutee.domain.notifications.api.NotificationInbox;
 
 @Service
-public class ChatService implements com.raxim.myscoutee.domain.chat.api.ChatQueries {
+public class ChatService implements com.raxim.myscoutee.domain.chat.api.ChatQueries,
+        com.raxim.myscoutee.domain.chat.api.ChatSocketActions {
     private final com.raxim.myscoutee.domain.accounts.api.AccountDevices accountDevices;
     private final com.raxim.myscoutee.domain.accounts.api.ChatCounters chatCounters;
     private final com.raxim.myscoutee.domain.accounts.api.SelectedProfile selectedProfile;
@@ -1523,7 +1524,7 @@ public class ChatService implements com.raxim.myscoutee.domain.chat.api.ChatQuer
     }
 
     CompletableFuture<Boolean> publishChatEventAsync(ChatStreamEvent streamEvent) {
-        return CompletableFuture.supplyAsync(() -> chatStreamPublisher.publish(streamEvent), chatWriteExecutor);
+        return chatStreamPublisher.publishAsync(streamEvent, chatWriteExecutor);
     }
 
     void observeChatEventPublish(CompletableFuture<Boolean> redisPublish, ChatStreamEvent streamEvent) {

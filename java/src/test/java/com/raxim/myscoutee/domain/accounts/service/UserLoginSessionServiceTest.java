@@ -23,7 +23,7 @@ import com.raxim.myscoutee.domain.accounts.security.firebase.dto.FirebasePrincip
 import com.raxim.myscoutee.domain.accounts.document.UserLoginAudit;
 import com.raxim.myscoutee.domain.accounts.document.UserSessionState;
 import com.raxim.myscoutee.domain.accounts.document.UserSessionState.ActiveSession;
-import com.raxim.myscoutee.domain.accounts.dto.AuthDtos.UserSessionLoginRequestDto;
+import com.raxim.myscoutee.domain.accounts.dto.SessionDtos.UserSessionLoginRequestDto;
 import com.raxim.myscoutee.domain.accounts.repository.UserLoginAuditsRepository;
 import com.raxim.myscoutee.domain.notifications.service.NotificationOutboxService;
 
