@@ -75,17 +75,23 @@ public class CampaignsService implements com.raxim.myscoutee.domain.campaigns.ap
             rememberInteraction(dates, chat.campaignId(), chat.dateIso());
         }
         // Fetch campaign records once, then preserve the ordinary detail visibility rules before paging.
-        var rows = new ArrayList<HistoryItem>();
+        if (dates.isEmpty()) return new HistoryPage(List.of(), 0, null);
+        var rows = new ArrayList<Campaign>();
         for (var campaign : campaigns.findAllById(dates.keySet())) {
             boolean own = campaign.ownerUserId().equals(actor.getUserId());
             if (!Objects.equals(campaign.workspaceGroupId(), actor.getWorkspaceGroupId())
                 || (!own && (!campaign.ownerUserId().equals(targetUserId) || !"published".equals(campaign.status())))) continue;
-            rows.add(new HistoryItem(ratedDto(campaign, own ? actor : target, actor, viewerRatings.get(campaign.id())), dates.get(campaign.id()).toString()));
+            rows.add(campaign);
         }
-        rows.sort(Comparator.<HistoryItem, Instant>comparing(row -> dates.get(row.campaign().id())).reversed()
-            .thenComparing(row -> row.campaign().id()));
-        int start = Math.min(offset, rows.size()); int end = Math.min(start + Math.min(50, Math.max(1, pageSize)), rows.size());
-        return new HistoryPage(rows.subList(start, end), rows.size(), end < rows.size() ? Integer.toString(end) : null);
+        rows.sort(Comparator.<Campaign, Instant>comparing(c -> dates.get(c.id())).reversed()
+            .thenComparing(Campaign::id));
+        int start = Math.min(offset, rows.size());
+        int end = Math.min(start + Math.min(50, Math.max(1, pageSize)), rows.size());
+        var items = rows.subList(start, end).stream().map(c -> {
+            var owner = c.ownerUserId().equals(actor.getUserId()) ? actor : target;
+            return new HistoryItem(ratedDto(c, owner, actor, viewerRatings.get(c.id())), dates.get(c.id()).toString());
+        }).toList();
+        return new HistoryPage(items, rows.size(), end < rows.size() ? Integer.toString(end) : null);
     }
     private static void rememberInteraction(Map<String, Instant> dates, String campaignId, String date) {
         if (campaignId == null || campaignId.isBlank() || date == null) return;

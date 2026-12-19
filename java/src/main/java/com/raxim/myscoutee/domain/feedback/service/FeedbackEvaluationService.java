@@ -76,14 +76,17 @@ public class FeedbackEvaluationService implements com.raxim.myscoutee.domain.fee
         Criteria scope=Criteria.where("baseGroupId").is(BaseGroups.COMMUNITY_BASE_ID)
             .and("received".equals(bucket)?"providerAccountId":"viewerAccountId").is(actor)
             .and("status").is("received".equals(bucket)?"feedbacked":bucket);
-        var rows=size==0?List.<FeedbackEvaluation>of():mongo.find(Query.query(scope).with(Sort.by(Sort.Order.desc("createdAtIso"),Sort.Order.asc("id"))).skip(offset).limit(size),FeedbackEvaluation.class);
+        var query = Query.query(scope).with(Sort.by(Sort.Order.desc("createdAtIso"), Sort.Order.asc("id"))).skip(offset).limit(size);
+        query.fields().exclude("counterState");
+        var rows = size == 0 ? List.<FeedbackEvaluation>of() : mongo.find(query, FeedbackEvaluation.class);
         var ids=rows.stream().flatMap(r->java.util.stream.Stream.of(r.viewerAccountId(),r.providerAccountId())).collect(Collectors.toSet());
         ids.add(actor);
         var profiles=users.findByUserIdIn(ids);
         var names=profiles.stream().collect(Collectors.toMap(ProfileSummary::getUserId,u->Objects.toString(u.getName(),"")));
         var stored=profiles.stream().filter(u->actor.equals(u.getUserId())).findFirst().map(ProfileSummary::getMenuCounters).orElse(Map.of());
         var serviceIds=rows.stream().map(FeedbackEvaluation::serviceId).filter(Objects::nonNull).distinct().toList();
-        var offerings=serviceOfferings.visibleMetadata(actor,serviceIds).stream()
+        var offerings = serviceIds.isEmpty() ? Map.<String, ServiceOfferingDto>of()
+            : serviceOfferings.visibleMetadata(actor,serviceIds).stream()
             .collect(Collectors.toMap(ServiceOfferingDto::id,value->value));
         Map<String,Long> context=new LinkedHashMap<>();
         for(String key:List.of("pending","feedbacked","removed","received")) context.put(key,stored.getOrDefault("feedbackEvaluation_"+key,0).longValue());

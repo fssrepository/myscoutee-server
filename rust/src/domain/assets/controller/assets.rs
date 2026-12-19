@@ -15,7 +15,7 @@ use super::super::{
         asset_save::{AssetSave, save_asset},
         asset_status,
         asset_ticket_validation::validate_ticket,
-        asset_tickets::{query_tickets, ticket_page},
+        asset_tickets::query_tickets,
         assets::{asset_account, asset_detail, query_assets},
         ticket_sync::sync_tickets,
     },
@@ -55,29 +55,32 @@ pub fn routes(login: Arc<AccountLogin>) -> Router {
         .route("/assets/tickets/validate", post(validate))
         .with_state(login)
 }
-async fn load(a: &Authenticated, order: &Option<String>) -> Result<Vec<Value>, StatusCode> {
+async fn load(
+    a: &Authenticated,
+    order: &Option<String>,
+    page: i32,
+    size: i32,
+) -> Result<(Vec<Value>, usize), StatusCode> {
     query_tickets(
         &a.db,
         &a.principal.actor.user_id,
         order.as_deref().unwrap_or(""),
+        page,
+        size,
     )
     .await
     .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)
 }
 async fn tickets(a: Authenticated, Query(q): Query<TicketPage>) -> Result<Json<Value>, StatusCode> {
-    let rows = load(&a, &q.order).await?;
-    Ok(Json(ticket_page(
-        &rows,
-        q.page.unwrap_or(0),
-        q.page_size.unwrap_or(20),
-    )))
+    let (items, total) = load(&a, &q.order, q.page.unwrap_or(0), q.page_size.unwrap_or(20)).await?;
+    Ok(Json(serde_json::json!({"items":items, "total":total})))
 }
 async fn sync(
     a: Authenticated,
     body: Result<Json<TicketSync>, JsonRejection>,
 ) -> Result<Json<Value>, StatusCode> {
     let q = body.map_err(|_| StatusCode::BAD_REQUEST)?.0;
-    let rows = load(&a, &q.order).await?;
+    let (rows, _) = load(&a, &q.order, 0, i32::MAX).await?;
     Ok(Json(sync_tickets(&rows, q)))
 }
 

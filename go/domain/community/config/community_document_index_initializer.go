@@ -33,6 +33,8 @@ func EnsureIndexes(ctx context.Context, db *mongo.Database) error {
 	}
 	if _, err := db.Collection("communityAnnouncements").Indexes().CreateMany(ctx, []mongo.IndexModel{
 		{Keys: bson.D{{Key: "communityId", Value: 1}, {Key: "status", Value: 1}, {Key: "publishedAtIso", Value: -1}, {Key: "_id", Value: 1}}, Options: options.Index().SetName("announcement_group_status_date")},
+		{Keys: bson.D{{Key: "communityId", Value: 1}, {Key: "status", Value: 1}, {Key: "publishedAtIso", Value: -1}, {Key: "createdAtIso", Value: -1}, {Key: "_id", Value: 1}}, Options: options.Index().SetName("announcement_group_status_page")},
+		{Keys: bson.D{{Key: "communityId", Value: 1}, {Key: "status", Value: 1}, {Key: "voting", Value: 1}, {Key: "publishedAtIso", Value: -1}, {Key: "createdAtIso", Value: -1}, {Key: "_id", Value: 1}}, Options: options.Index().SetName("announcement_group_status_voting_date")},
 		{Keys: bson.D{{Key: "voteCounters.expiresAtIso", Value: 1}}, Options: options.Index().SetName("announcement_vote_counter_deadline")},
 		{Keys: bson.D{{Key: "status", Value: 1}, {Key: "voting", Value: 1}, {Key: "deadlineIso", Value: 1}, {Key: "closureNotifiedAtIso", Value: 1}}, Options: options.Index().SetName("announcement_closure")},
 		{Keys: bson.D{{Key: "attachments.url", Value: 1}}, Options: options.Index().SetName("announcement_attachment")},

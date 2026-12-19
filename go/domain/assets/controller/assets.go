@@ -13,6 +13,7 @@ import (
 	moderation "github.com/fssrepository/myscoutee-server/go/domain/content/service"
 	"go.mongodb.org/mongo-driver/v2/bson"
 	"go.mongodb.org/mongo-driver/v2/mongo"
+	"math"
 	"net/http"
 	"strconv"
 	"strings"
@@ -69,7 +70,10 @@ func tickets(w http.ResponseWriter, r *http.Request, a account.Accounts, p *acco
 			return
 		}
 	}
-	rows, err := service.QueryTickets(r.Context(), a.DB, p.UserID, request.Order)
+	if r.Method == "POST" {
+		size = math.MaxInt
+	}
+	rows, total, err := service.QueryTickets(r.Context(), a.DB, p.UserID, request.Order, page, size)
 	if err != nil {
 		w.WriteHeader(503)
 		return
@@ -78,7 +82,7 @@ func tickets(w http.ResponseWriter, r *http.Request, a account.Accounts, p *acco
 		bootstrap.JSON(w, 200, service.SyncTickets(rows, request))
 		return
 	}
-	bootstrap.JSON(w, 200, service.TicketPage(rows, page, size))
+	bootstrap.JSON(w, 200, map[string]any{"items": rows, "total": total})
 }
 
 func validateTicket(w http.ResponseWriter, r *http.Request, a account.Accounts, p *account.Principal) {

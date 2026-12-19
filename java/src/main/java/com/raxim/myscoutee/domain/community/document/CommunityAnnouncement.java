@@ -12,6 +12,8 @@ import org.springframework.data.mongodb.core.mapping.Document;
 @Document("communityAnnouncements")
 @CompoundIndexes({
     @CompoundIndex(name="announcement_group_status_date", def="{'communityId':1,'status':1,'publishedAtIso':-1,'_id':1}"),
+    @CompoundIndex(name = "announcement_group_status_page", def = "{'communityId': 1, 'status': 1, 'publishedAtIso': -1, 'createdAtIso': -1, '_id': 1}"),
+    @CompoundIndex(name = "announcement_group_status_voting_date", def = "{'communityId': 1, 'status': 1, 'voting': 1, 'publishedAtIso': -1, 'createdAtIso': -1, '_id': 1}"),
     @CompoundIndex(name="announcement_vote_counter_deadline", def="{'voteCounters.expiresAtIso':1}"),
     @CompoundIndex(name="announcement_closure", def="{'status':1,'voting':1,'deadlineIso':1,'closureNotifiedAtIso':1}"),
     @CompoundIndex(name="announcement_attachment", def="{'attachments.url':1}"),

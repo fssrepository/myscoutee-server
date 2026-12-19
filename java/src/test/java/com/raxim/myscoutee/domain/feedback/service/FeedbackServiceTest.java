@@ -711,7 +711,7 @@ class FeedbackServiceTest {
     }
 
     @org.junit.jupiter.params.ParameterizedTest
-    @org.junit.jupiter.params.provider.CsvSource({"0, 2, 0, 1", "1, 0, 1, 3", "2, 0, 4, 3"})
+    @org.junit.jupiter.params.provider.CsvSource({"0, 2, 0, 1", "1, 0, 1, 3", "2, 0, 4, 3", "1000000000, 0, 2999999998, 3"})
     void combinedPageUsesOneEvaluationWindowAcrossTheEventBoundary(int page, int eventsOnPage, long offset, int remaining) {
         Users viewer = feedbackUser("viewer");
         viewer.setWorkspaceGroupId(com.raxim.myscoutee.domain.groups.api.BaseGroups.COMMUNITY_BASE_ID);

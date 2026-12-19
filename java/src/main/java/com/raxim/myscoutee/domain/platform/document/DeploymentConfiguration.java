@@ -12,13 +12,13 @@ import org.springframework.data.mongodb.core.mapping.Document;
 @lombok.Getter @lombok.Setter
 public class DeploymentConfiguration implements com.raxim.myscoutee.domain.platform.api.DeploymentSettings.Configuration, DeploymentView {
     public static final String SINGLETON_ID = DeploymentView.SINGLETON_ID;
-    public static final int SCHEMA_VERSION = 5;
+    public static final String SCHEMA_VERSION = "1.6.0";
 
     @Id
     private String id;
     @Version
     private Long version;
-    private Integer schemaVersion;
+    private String schemaVersion;
     private Branding branding;
     private List<SocialLink> socialLinks;
     private PrivacyContact privacyContact;

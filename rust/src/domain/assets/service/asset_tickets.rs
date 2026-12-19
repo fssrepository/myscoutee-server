@@ -39,9 +39,15 @@ pub(super) async fn summarize(
     Ok(out)
 }
 
-pub async fn query_tickets(db: &Database, account: &str, order: &str) -> Result<Vec<Value>> {
+pub async fn query_tickets(
+    db: &Database,
+    account: &str,
+    order: &str,
+    page: i32,
+    size: i32,
+) -> Result<(Vec<Value>, usize)> {
     if account.is_empty() {
-        return Ok(vec![]);
+        return Ok((vec![], 0));
     }
     let mut holders = vec![account.to_owned()];
     let mut profiles = db
@@ -54,7 +60,24 @@ pub async fn query_tickets(db: &Database, account: &str, order: &str) -> Result<
             holders.push(id.to_owned())
         }
     }
-    let snapshots = ticket_snapshots(db, &holders).await?;
+    let mut snapshots = ticket_snapshots(db, &holders).await?;
+    let past = order.trim().eq_ignore_ascii_case("past");
+    let now = (OffsetDateTime::now_utc().unix_timestamp_nanos() / 1_000_000) as i64;
+    snapshots.retain(|s| {
+        let end = match sortable_date(text(&s.event, "endAtIso")) {
+            0 => sortable_date(text(&s.event, "startAtIso")),
+            n => n,
+        };
+        (end < now) == past
+    });
+    snapshots.sort_by_cached_key(|s| sortable_date(text(&s.event, "startAtIso")));
+    if past {
+        snapshots.reverse();
+    }
+    let total = snapshots.len();
+    let size = size.max(1) as usize;
+    let start = total.min((page.max(0) as usize).saturating_mul(size));
+    let snapshots = &snapshots[start..total.min(start + size)];
     let ids = |key: &str| {
         snapshots
             .iter()
@@ -77,28 +100,17 @@ pub async fn query_tickets(db: &Database, account: &str, order: &str) -> Result<
         doc! {"name":1},
     )
     .await?;
-    let past = order.trim().eq_ignore_ascii_case("past");
-    let now = (OffsetDateTime::now_utc().unix_timestamp_nanos() / 1_000_000) as i64;
-    let mut rows = Vec::new();
-    for s in &snapshots {
-        let e = &s.event;
-        let end = match sortable_date(text(e, "endAtIso")) {
-            0 => sortable_date(text(e, "startAtIso")),
-            n => n,
-        };
-        if (end < now) == past {
-            rows.push(ticket(
+    let rows = snapshots
+        .iter()
+        .map(|s| {
+            ticket(
                 s,
-                owners.get(text(e, "creatorUserId")),
-                groups.get(text(e, "workspaceGroupId")),
-            ))
-        }
-    }
-    rows.sort_by_cached_key(|r| sortable_date(r["dateIso"].as_str().unwrap_or_default()));
-    if past {
-        rows.reverse()
-    }
-    Ok(rows)
+                owners.get(text(&s.event, "creatorUserId")),
+                groups.get(text(&s.event, "workspaceGroupId")),
+            )
+        })
+        .collect();
+    Ok((rows, total))
 }
 
 fn ticket(s: &Snapshot, owner: Option<&Document>, group: Option<&Document>) -> Value {
@@ -150,10 +162,4 @@ fn ticket(s: &Snapshot, owner: Option<&Document>, group: Option<&Document>) -> V
         row[k] = text(e, k).into()
     }
     row
-}
-
-pub fn ticket_page(rows: &[Value], page: i32, size: i32) -> Value {
-    let size = size.max(1) as usize;
-    let start = rows.len().min((page.max(0) as usize).saturating_mul(size));
-    json!({"items":&rows[start..rows.len().min(start+size)],"total":rows.len()})
 }

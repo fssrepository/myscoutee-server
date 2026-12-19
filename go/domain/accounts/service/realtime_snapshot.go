@@ -42,11 +42,11 @@ func Realtime(ctx context.Context, a base.Accounts, p *base.Principal, cursor st
 		return nil, err
 	}
 	result["impressions"] = merged
-	tickets, err := assets.QueryTickets(ctx, a.DB, p.UserID, "upcoming")
+	tickets, ticketTotal, err := assets.QueryTickets(ctx, a.DB, p.UserID, "upcoming", 0, 18)
 	if err != nil {
 		return nil, err
 	}
-	result["offlineTicketSnapshot"] = assets.TicketPage(tickets, 0, 18)
+	result["offlineTicketSnapshot"] = bson.M{"items": tickets, "total": ticketTotal}
 	following := doc(u["following"])
 	result["following"] = bson.M{"organizerIds": base.ProfileStrings(following["organizerIds"]), "eventCount": base.Count(following["eventCount"]), "nextExpiryAtIso": following["nextExpiryAtIso"]}
 	result["feedCounters"] = bson.M{"revision": 0, "counts": bson.M{}}

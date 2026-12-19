@@ -70,7 +70,7 @@ public class CommunityAnnouncementsService implements com.raxim.myscoutee.domain
         var counts = menuCounters(actor, communityId);
         long total = (Boolean.FALSE.equals(voting) ? 0 : counts.getOrDefault("announcement_" + status + "_votes", 0))
                 + (Boolean.TRUE.equals(voting) ? 0 : counts.getOrDefault("announcement_" + status + "_notices", 0));
-        var voters = eligibleVoters(communityId);
+        var voters = rows.isEmpty() ? Set.<String>of() : eligibleVoters(communityId);
         return new Page<>(rows.stream().map(a -> dto(actor, a, manager, voters, counts)).toList(), total, (long)(offset + 1) * limit < total ? "" + (offset + 1) : null);
     }
     public Item save(String actor, Save r) {
@@ -208,12 +208,16 @@ public class CommunityAnnouncementsService implements com.raxim.myscoutee.domain
             announcementCounters.put(key, counts.getOrDefault(key, 0));
         }
         var results = new LinkedHashMap<String, Integer>(); CHOICES.forEach(c -> results.put(c, 0));
-        a.ballots().forEach(b -> results.merge(b.choice(), 1, Integer::sum));
-        var own = a.ballots().stream().filter(b -> b.voterAccountId().equals(actor)).map(CommunityAnnouncement.Ballot::choice).findFirst().orElse(null);
-        var electorate = new HashSet<>(voters); a.ballots().forEach(b -> electorate.add(b.voterAccountId()));
+        String own = null;
+        var formerVoters = new HashSet<String>();
+        for (var ballot : a.ballots()) {
+            results.merge(ballot.choice(), 1, Integer::sum);
+            if (own == null && actor.equals(ballot.voterAccountId())) own = ballot.choice();
+            if (!voters.contains(ballot.voterAccountId())) formerVoters.add(ballot.voterAccountId());
+        }
         boolean closed = a.closedAtIso() != null || a.voting() && !Instant.parse(a.deadlineIso()).isAfter(Instant.now());
         return new Item(a.id(), a.communityId(), a.authorAccountId(), a.title(), a.body(), a.attachments(), a.status(), a.voting(), a.deadlineIso(), closed,
-                voters.contains(actor), own, results, electorate.size(), a.ballots().size(), manager,
+                voters.contains(actor), own, results, voters.size() + formerVoters.size(), a.ballots().size(), manager,
                 a.publishedAtIso(), a.createdAtIso(), a.updatedAtIso(), a.version(), counts.getOrDefault("votes", 0), announcementCounters);
     }
     private CommunityAnnouncement persist(CommunityAnnouncement a) {

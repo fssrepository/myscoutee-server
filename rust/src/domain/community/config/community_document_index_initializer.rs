@@ -84,6 +84,22 @@ pub async fn ensure_indexes(db: &Database) -> Result<()> {
                 )
                 .build(),
             IndexModel::builder()
+                .keys(doc! {"communityId":1,"status":1,"publishedAtIso":-1,"createdAtIso":-1,"_id":1})
+                .options(
+                    IndexOptions::builder()
+                        .name("announcement_group_status_page".to_owned())
+                        .build(),
+                )
+                .build(),
+            IndexModel::builder()
+                .keys(doc! {"communityId":1,"status":1,"voting":1,"publishedAtIso":-1,"createdAtIso":-1,"_id":1})
+                .options(
+                    IndexOptions::builder()
+                        .name("announcement_group_status_voting_date".to_owned())
+                        .build(),
+                )
+                .build(),
+            IndexModel::builder()
                 .keys(doc! {"voteCounters.expiresAtIso":1})
                 .options(
                     IndexOptions::builder()

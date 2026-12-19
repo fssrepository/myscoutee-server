@@ -38,11 +38,14 @@ public class IntegrationEventQueryService {
         if (offset < 0 || limit < 1 || limit > 1000) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid encounters page.");
         }
-        IntegrationEncountersDto all = completedEncounters(ownerUserId, eventId);
-        return page(all, offset, limit);
+        return completedEncounters(ownerUserId, eventId, offset, limit);
     }
 
     public IntegrationEncountersDto completedEncounters(String ownerUserId, String eventId) {
+        return completedEncounters(ownerUserId, eventId, 0, Integer.MAX_VALUE);
+    }
+
+    private IntegrationEncountersDto completedEncounters(String ownerUserId, String eventId, int offset, int limit) {
         IntegrationEventDto event = event(ownerUserId, eventId);
         if (!"Mingle".equals(event.mode())) throw new ResponseStatusException(HttpStatus.CONFLICT, "Event is not Mingle.");
         var session = encounters.findSession(eventId)
@@ -50,15 +53,21 @@ public class IntegrationEventQueryService {
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.CONFLICT, "Mingle has not completed."));
         var completed = encounters.completedRounds(List.of(eventId));
         Set<Pair> unique = new TreeSet<>(Comparator.comparing(Pair::first).thenComparing(Pair::second));
-        Set<String> users = new HashSet<>();
         for (Round round : completed) {
             for (var table : round.getTables()) {
                 List<String> ids = table.memberUserIds().stream().filter(Objects::nonNull).filter(id -> !id.isBlank()).distinct().sorted().toList();
-                users.addAll(ids);
                 for (int i = 0; i < ids.size(); i++) {
                     for (int j = i + 1; j < ids.size(); j++) unique.add(new Pair(ids.get(i), ids.get(j)));
                 }
             }
+        }
+        int start = Math.min(offset, unique.size());
+        int end = start + Math.min(limit, unique.size() - start);
+        var selected = unique.stream().skip(start).limit(limit).toList();
+        Set<String> users = new HashSet<>();
+        for (var pair : selected) {
+            users.add(pair.first());
+            users.add(pair.second());
         }
         Map<String, String> mappings = users.isEmpty() ? Map.of() : externalIds
                 .findByOwnerUserIdAndResourceTypeAndInternalIdIn(ownerUserId, "participant", users).stream()
@@ -69,10 +78,10 @@ public class IntegrationEventQueryService {
             String publicId = UUID.nameUUIDFromBytes(("participant:" + ownerUserId + ":" + userId).getBytes(StandardCharsets.UTF_8)).toString();
             participants.put(userId, new IntegrationEncounterParticipantDto(mappings.get(userId), publicId));
         }
-        List<IntegrationEncounterPairDto> pairs = unique.stream()
+        List<IntegrationEncounterPairDto> pairs = selected.stream()
                 .map(pair -> new IntegrationEncounterPairDto(participants.get(pair.first()), participants.get(pair.second())))
                 .toList();
-        return new IntegrationEncountersDto(event.id(), eventId, session.getRevision() == null ? 0 : session.getRevision(), pairs, pairs.size(), null);
+        return new IntegrationEncountersDto(event.id(), eventId, session.getRevision() == null ? 0 : session.getRevision(), pairs, unique.size(), end < unique.size() ? end : null);
     }
 
     public static IntegrationEncountersDto page(IntegrationEncountersDto all, int offset, int limit) {

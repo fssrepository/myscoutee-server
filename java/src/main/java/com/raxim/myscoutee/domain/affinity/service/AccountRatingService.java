@@ -10,7 +10,7 @@ public class AccountRatingService implements AccountRatings {
     private final UserRatesRepository rates;
     public AccountRatingService(UserRatesRepository rates) { this.rates = rates; }
     @Override public Map<String, Double> scoresGiven(String profileId) {
-        return rates.findByOwnerUserId(profileId).stream().filter(rate -> rate.getCampaignId() == null && rate.getScoreGiven() != null)
+        return rates.findGivenScores(profileId).stream()
                 .collect(Collectors.toMap(UserRate::getRelatedUserId, UserRate::getScoreGiven, (a, b) -> b));
     }
 }

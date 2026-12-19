@@ -61,6 +61,9 @@ public interface ActivityMembersRepository extends MongoRepository<ActivityMembe
             Collection<String> userIds,
             Pageable pageable);
 
+    long countByOwnerTypeAndOwnerIdAndStatusAndUserIdNotIn(
+            String ownerType, String ownerId, String status, Collection<String> userIds);
+
     Page<ActivityMember> findByOwnerTypeAndOwnerIdAndStatusAndUserIdNotIn(
             String ownerType,
             String ownerId,

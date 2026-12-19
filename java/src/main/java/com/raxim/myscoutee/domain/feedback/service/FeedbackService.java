@@ -162,14 +162,15 @@ public class FeedbackService {
         List<FeedbackDto> filteredItems = filterPageItems(filter, allItems, organizerItems);
         int page = normalizePage(request == null ? null : request.page());
         int pageSize = normalizePageSize(request == null ? null : request.pageSize());
-        int fromIndex = Math.min(filteredItems.size(), page * pageSize);
+        long offset = (long) page * pageSize;
+        int fromIndex = (int) Math.min(filteredItems.size(), offset);
         int toIndex = Math.min(filteredItems.size(), fromIndex + pageSize);
         var evaluationItems=List.<com.raxim.myscoutee.domain.feedback.dto.FeedbackDtos.EvaluationItem>of();
         Map<String,Long> evaluationCounts=Map.of();
         long evaluationTotal=0;
         if ((request==null || !StringUtils.hasText(request.campaignId())) && communityWorkspace(activeUser.getWorkspaceGroupId())) {
             var window=evaluations.window(authority.actor(userId),"own-events".equals(filter)?"received":filter,
-                Math.max(0L,(long)page*pageSize-filteredItems.size()),pageSize-(toIndex-fromIndex));
+                Math.max(0L,offset-filteredItems.size()),pageSize-(toIndex-fromIndex));
             evaluationItems=window.items().stream().map(item -> {
                 var row=item.feedback();
                 return new com.raxim.myscoutee.domain.feedback.dto.FeedbackDtos.EvaluationItem(

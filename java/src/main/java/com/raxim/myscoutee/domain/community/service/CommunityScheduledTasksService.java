@@ -52,15 +52,17 @@ public class CommunityScheduledTasksService implements com.raxim.myscoutee.domai
     public Page<TaskItem> page(String actor, int size, String cursor, String status) {
         if (!Set.of("active", "paused", "trash").contains(status)) throw error(HttpStatus.BAD_REQUEST);
         var managed = access.managedGroups(actor);
-        var memberIds = members.forAccount(actor).stream().filter(m -> "accepted".equals(m.getStatus())).map(CommunityMember::getOwnerId).toList();
-        var joined = memberIds.isEmpty() ? List.<String>of() : groups.findByIdIn(memberIds).stream()
-                .filter(g -> "community".equals(g.effectiveType()) && !BaseGroups.isBaseId(g.id()) && !g.deleted() && !g.awaitingOwner()).map(GroupView::id).toList();
+        var memberIds = members.forAccount(actor).stream().filter(m -> "accepted".equals(m.getStatus()))
+                .map(CommunityMember::getOwnerId).collect(Collectors.toSet());
+        memberIds.addAll(managed);
+        var groupById = memberIds.isEmpty() ? Map.<String, GroupView>of() : groups.findByIdIn(memberIds).stream()
+                .filter(g -> "community".equals(g.effectiveType()) && !BaseGroups.isBaseId(g.id()) && !g.deleted() && !g.awaitingOwner())
+                .collect(Collectors.toMap(GroupView::id, g -> g));
         int page = CommunityCasesService.page(cursor), limit = Math.max(1, Math.min(50, size));
         var filter = "trash".equals(status) ? new org.bson.Document("deleted", true)
                 : new org.bson.Document("deleted", new org.bson.Document("$ne", true)).append("enabled", "active".equals(status));
-        var records = tasks.visible(BaseGroups.COMMUNITY_BASE_ID, actor, managed, joined, filter, PageRequest.of(page, limit, Sort.by("nextDueAtIso", "id")));
+        var records = tasks.visible(BaseGroups.COMMUNITY_BASE_ID, actor, managed, groupById.keySet(), filter, PageRequest.of(page, limit, Sort.by("nextDueAtIso", "id")));
         var ids = records.stream().map(CommunityScheduledTask::communityId).filter(Objects::nonNull).distinct().toList();
-        var groupById = ids.isEmpty() ? Map.<String, GroupView>of() : groups.findByIdIn(ids).stream().collect(Collectors.toMap(GroupView::id, g -> g));
         var roster = ids.isEmpty() ? Map.<String, Set<String>>of() : members.forGroups(ids).stream().filter(m -> "accepted".equals(m.getStatus()))
                 .collect(Collectors.groupingBy(CommunityMember::getOwnerId, Collectors.mapping(CommunityMember::getUserId, Collectors.toSet())));
         var context = new HashMap<String, Long>(); for (var key : List.of("active", "paused", "trash")) context.put(key, 0L);

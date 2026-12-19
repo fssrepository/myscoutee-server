@@ -29,7 +29,8 @@ public class PhotoFeedRepository {
         if (!List.of("public", "seen").contains(status)) return;
         stages.add(context -> new Document("$lookup", new Document("from", "photoFeedViews")
                 .append("localField", "_id").append("foreignField", "postId")
-                .append("pipeline", List.of(new Document("$match", new Document("userId", viewer))))
+                .append("pipeline", List.of(new Document("$match", new Document("userId", viewer)),
+                        new Document("$project", new Document("_id", 1))))
                 .append("as", "viewerSeen")));
         stages.add(context -> new Document("$match", new Document("viewerSeen.0", new Document("$exists", "seen".equals(status)))));
     }
@@ -42,8 +43,10 @@ public class PhotoFeedRepository {
         return result == null ? 0 : ((Number) result.get("count")).longValue();
     }
     public void markSeen(String userId, List<String> ids) {
-        var allowed = mongo.find(Query.query(Criteria.where("_id").in(ids).and("creatorUserId").ne(userId).and("moderationStatus").is("accepted")
-                .and("deleted").ne(true).and("workspaceGroupId").is(com.raxim.myscoutee.domain.groups.api.WorkspaceContext.currentGroupId())), PhotoFeedPost.class);
+        var query = Query.query(Criteria.where("_id").in(ids).and("creatorUserId").ne(userId).and("moderationStatus").is("accepted")
+                .and("deleted").ne(true).and("workspaceGroupId").is(com.raxim.myscoutee.domain.groups.api.WorkspaceContext.currentGroupId()));
+        query.fields().include("_id");
+        var allowed = mongo.find(query, PhotoFeedPost.class);
         if (allowed.isEmpty()) return;
         var writes = mongo.bulkOps(org.springframework.data.mongodb.core.BulkOperations.BulkMode.UNORDERED, "photoFeedViews");
         String now = java.time.Instant.now().toString();

@@ -14,11 +14,9 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 
-import org.springframework.data.domain.Page;
-import org.springframework.data.domain.PageRequest;
-import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
@@ -30,6 +28,7 @@ import com.raxim.myscoutee.domain.accounts.api.ProfileSummary;
 import com.raxim.myscoutee.domain.events.dto.ActivityInviteDtos.ActivityInviteCandidatesRequestDto;
 import com.raxim.myscoutee.domain.events.dto.ActivityInviteDtos.ActivityInviteCandidatesPageDto;
 import com.raxim.myscoutee.common.dto.SharedDtos.ActivityMemberEntryDto;
+import com.raxim.myscoutee.common.mongo.OffsetPageRequest;
 import com.raxim.myscoutee.domain.events.repository.ActivityMembersRepository;
 import com.raxim.myscoutee.domain.accounts.api.ContactDirectory;
 import com.raxim.myscoutee.domain.affinity.api.RatingDirectory;
@@ -239,15 +238,20 @@ public class ActivitiesInviteCandidatesService {
         List<String> pendingIdsOnPage = selectedPendingIds.subList(pendingStart, pendingEnd);
         int remainingSlots = pageSize - pendingIdsOnPage.size();
         long parentOffset = Math.max(0L, requestedStart - selectedPendingIds.size());
-        Sort sort = Sort.by(Sort.Order.desc("actionAtIso"), Sort.Order.asc("userId"));
-        Pageable pageable = new OffsetPageRequest(parentOffset, Math.max(1, remainingSlots), sort);
-        Page<ActivityMember> parentMembers = activityMembersRepository
-                .findByOwnerTypeAndOwnerIdAndStatusAndUserIdNotIn(
-                        parentOwnerType,
-                        parentOwnerId,
-                        "accepted",
-                        excludedUserIds,
-                        pageable);
+        List<ActivityMember> parentMembers;
+        long parentTotal;
+        if (remainingSlots == 0) {
+            parentMembers = List.of();
+            parentTotal = activityMembersRepository.countByOwnerTypeAndOwnerIdAndStatusAndUserIdNotIn(
+                    parentOwnerType, parentOwnerId, "accepted", excludedUserIds);
+        } else {
+            var sort = Sort.by(Sort.Order.desc("actionAtIso"), Sort.Order.asc("userId"));
+            var parents = activityMembersRepository.findByOwnerTypeAndOwnerIdAndStatusAndUserIdNotIn(
+                    parentOwnerType, parentOwnerId, "accepted", excludedUserIds,
+                    new OffsetPageRequest(parentOffset, remainingSlots, sort));
+            parentMembers = parents.getContent();
+            parentTotal = parents.getTotalElements();
+        }
         Map<String, ActivityMember> pendingMembersByUserId = childSnapshot == null
                 ? Map.of()
                 : childSnapshot.members().stream()
@@ -256,7 +260,7 @@ public class ActivitiesInviteCandidatesService {
                         .collect(LinkedHashMap::new,
                                 (map, member) -> map.putIfAbsent(normalizeId(member.getUserId()), member),
                                 Map::putAll);
-        Set<String> pageUserIds = parentMembers.getContent().stream()
+        Set<String> pageUserIds = parentMembers.stream()
                 .map(ActivityMember::getUserId)
                 .map(this::normalizeId)
                 .filter(StringUtils::hasText)
@@ -273,14 +277,11 @@ public class ActivitiesInviteCandidatesService {
                         usersById.get(userId), cards.get(userId)))
                 .filter(entry -> entry != null)
                 .forEach(items::add);
-        if (remainingSlots > 0) {
-            parentMembers.getContent().stream()
-                    .limit(remainingSlots)
-                    .map(member -> toInviteEntryFromMember(member, usersById.get(normalizeId(member.getUserId())), cards.get(normalizeId(member.getUserId()))))
-                    .filter(entry -> entry != null)
-                    .forEach(items::add);
-        }
-        long total = Math.min(Integer.MAX_VALUE, parentMembers.getTotalElements() + selectedPendingIds.size());
+        parentMembers.stream()
+                .map(member -> toInviteEntryFromMember(member, usersById.get(normalizeId(member.getUserId())), cards.get(normalizeId(member.getUserId()))))
+                .filter(Objects::nonNull)
+                .forEach(items::add);
+        long total = Math.min(Integer.MAX_VALUE, parentTotal + selectedPendingIds.size());
         return new ActivityInviteCandidatesPageDto(
                 items,
                 (int) total,
@@ -310,65 +311,6 @@ public class ActivitiesInviteCandidatesService {
         member.setActionAtIso(Instant.now().toString());
         member.setMetWhere("Pending invitation");
         return member;
-    }
-
-    private static final class OffsetPageRequest implements Pageable {
-        private final long offset;
-        private final int pageSize;
-        private final Sort sort;
-
-        private OffsetPageRequest(long offset, int pageSize, Sort sort) {
-            this.offset = Math.max(0L, offset);
-            this.pageSize = Math.max(1, pageSize);
-            this.sort = sort == null ? Sort.unsorted() : sort;
-        }
-
-        @Override
-        public int getPageNumber() {
-            return (int) Math.min(Integer.MAX_VALUE, offset / pageSize);
-        }
-
-        @Override
-        public int getPageSize() {
-            return pageSize;
-        }
-
-        @Override
-        public long getOffset() {
-            return offset;
-        }
-
-        @Override
-        public Sort getSort() {
-            return sort;
-        }
-
-        @Override
-        public Pageable next() {
-            return new OffsetPageRequest(offset + pageSize, pageSize, sort);
-        }
-
-        @Override
-        public Pageable previousOrFirst() {
-            return hasPrevious()
-                    ? new OffsetPageRequest(Math.max(0L, offset - pageSize), pageSize, sort)
-                    : first();
-        }
-
-        @Override
-        public Pageable first() {
-            return new OffsetPageRequest(0L, pageSize, sort);
-        }
-
-        @Override
-        public Pageable withPage(int pageNumber) {
-            return new OffsetPageRequest((long) Math.max(0, pageNumber) * pageSize, pageSize, sort);
-        }
-
-        @Override
-        public boolean hasPrevious() {
-            return offset > 0L;
-        }
     }
 
     private ActivityMemberEntryDto toInviteEntryFromMember(ActivityMember member, ProfileSummary user, UserDto card) {

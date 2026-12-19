@@ -99,19 +99,16 @@ func InviteCandidates(ctx context.Context, db *mongo.Database, user bson.M, q dt
 func (p invitePage) paymentMembers(ctx context.Context, db *mongo.Database, actor, workspace string) (bson.M, error) {
 	users := db.Collection("users")
 	filter := bson.M{"workspaceGroupId": workspace, "userId": bson.M{"$ne": actor}, "profileStatus": bson.M{"$nin": bson.A{"deleted", "blocked", "inactive"}}}
-	total, err := users.CountDocuments(ctx, filter)
-	if err != nil {
-		return nil, err
-	}
 	offset := int64(p.page) * int64(p.size)
-	if offset >= total {
-		return p.result(nil, total), nil
-	}
 	opts := options.Find().SetSort(bson.D{{Key: "name", Value: 1}, {Key: "userId", Value: 1}}).SetLimit(int64(p.size))
 	if offset > 0 {
 		opts.SetSkip(offset)
 	}
 	rows, err := store.Find[bson.M](ctx, users, filter, opts)
+	if err != nil {
+		return nil, err
+	}
+	total, err := store.PageTotal(ctx, users, filter, offset, int64(p.size), len(rows))
 	if err != nil {
 		return nil, err
 	}
@@ -157,10 +154,6 @@ func (p invitePage) parentMembers(ctx context.Context, db *mongo.Database, actor
 	exclude = append(exclude, pending...)
 	filter := bson.M{"ownerType": parentKind, "ownerId": parentID, "status": "accepted", "userId": bson.M{"$nin": util.DistinctIDs(exclude)}}
 	members := db.Collection("activityMembers")
-	count, err := members.CountDocuments(ctx, filter)
-	if err != nil {
-		return nil, err
-	}
 	start := int64(p.page) * int64(p.size)
 	first := int(min(start, int64(len(pending))))
 	now := util.ISO(time.Now())
@@ -173,7 +166,9 @@ func (p invitePage) parentMembers(ctx context.Context, db *mongo.Database, actor
 		selected = append(selected, c)
 	}
 	offset := max(0, start-int64(len(pending)))
-	if available := p.size - len(selected); available > 0 && offset < count {
+	pendingOnPage := len(selected)
+	available := p.size - pendingOnPage
+	if available > 0 {
 		opts := options.Find().SetProjection(bson.M{"userId": 1, "actionAtIso": 1, "metAtIso": 1, "metWhere": 1}).SetSort(bson.D{{Key: "actionAtIso", Value: -1}, {Key: "userId", Value: 1}}).SetLimit(int64(available))
 		if offset > 0 {
 			opts.SetSkip(offset)
@@ -185,6 +180,10 @@ func (p invitePage) parentMembers(ctx context.Context, db *mongo.Database, actor
 		for _, row := range parent {
 			selected = append(selected, memberCandidate(row, now))
 		}
+	}
+	count, err := store.PageTotal(ctx, members, filter, offset, int64(available), len(selected)-pendingOnPage)
+	if err != nil {
+		return nil, err
 	}
 	return p.render(ctx, db, selected, count+int64(len(pending)))
 }

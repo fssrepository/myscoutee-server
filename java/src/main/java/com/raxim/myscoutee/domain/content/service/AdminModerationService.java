@@ -120,50 +120,55 @@ public class AdminModerationService implements com.raxim.myscoutee.domain.conten
         var types = new java.util.HashMap<String, String>();
         groups.findAllById(scopedUsers.values().stream().map(ProfileSummary::getWorkspaceGroupId)
                 .filter(StringUtils::hasText).distinct().toList()).forEach(group -> types.put(group.id(), group.effectiveType()));
-        java.util.function.Predicate<String> inScope = id -> java.util.Objects.equals(groupId,
-                reportBaseGroup(scopedUsers.get(id), types));
-        // The selector and the open menu share the same review snapshot. Reuse
-        // the rows already loaded for this dashboard, without further queries.
-        Map<String, AdminReviewCountsDto> reviewCountsByScope = new LinkedHashMap<>();
+        // Count each submission once, before applying the selected list's status filter.
+        var counters = new LinkedHashMap<String, ReviewCounts>();
         for (String scope : List.of("main", "myscoutee-work", "myscoutee-community")) {
-            String baseId = "main".equals(scope) ? null : scope;
-            reviewCountsByScope.put(scope, reviewCounts(
-                    allReports.stream().filter(report -> java.util.Objects.equals(baseId, reportBaseGroup(scopedUsers.get(report.getUserId()), types))).toList(),
-                    allFeedback.stream().filter(item -> java.util.Objects.equals(baseId, reportBaseGroup(scopedUsers.get(item.getUserId()), types))).toList()));
+            counters.put(scope, new ReviewCounts());
         }
-        allReports = allReports.stream().filter(report -> inScope.test(report.getUserId())).toList();
-        allFeedback = allFeedback.stream().filter(item -> inScope.test(item.getUserId())).toList();
-        List<UserReportSubmission> reports = filterReportsByStatus(allReports, reportsStatus);
-        List<UserFeedbackSubmission> feedback = filterFeedbackByStatus(allFeedback, feedbackStatus);
-        Map<String, ProfileSummary> usersById = scopedUsers;
         Map<String, List<UserReportSubmission>> byTarget = new LinkedHashMap<>();
-        for (UserReportSubmission report : reports) {
-            String targetUserId = normalize(report.getTargetUserId());
-            if (StringUtils.hasText(targetUserId)) {
-                byTarget.computeIfAbsent(targetUserId, ignored -> new ArrayList<>()).add(report);
-            }
-        }
         Map<String, List<UserReportSubmission>> allByTarget = new LinkedHashMap<>();
-        for (UserReportSubmission report : allReports) {
-            String targetUserId = normalize(report.getTargetUserId());
-            if (StringUtils.hasText(targetUserId)) {
-                allByTarget.computeIfAbsent(targetUserId, ignored -> new ArrayList<>()).add(report);
+        for (var report : allReports) {
+            String base = reportBaseGroup(scopedUsers.get(report.getUserId()), types);
+            var counts = counters.get(base == null ? "main" : base);
+            boolean resolved = isResolved(report.getResolvedAtIso());
+            if (resolved) counts.reportsResolved++;
+            else counts.reportsUnresolved++;
+            if (!java.util.Objects.equals(groupId, base)) continue;
+            String target = normalize(report.getTargetUserId());
+            if (!StringUtils.hasText(target)) continue;
+            allByTarget.computeIfAbsent(target, ignored -> new ArrayList<>()).add(report);
+            if (matchesReviewStatus(resolved, reportsStatus)) {
+                byTarget.computeIfAbsent(target, ignored -> new ArrayList<>()).add(report);
             }
         }
+        var feedback = new ArrayList<AdminFeedbackDto>();
+        for (var item : allFeedback) {
+            String base = reportBaseGroup(scopedUsers.get(item.getUserId()), types);
+            var counts = counters.get(base == null ? "main" : base);
+            boolean resolved = isResolved(item.getResolvedAtIso());
+            if (resolved) counts.feedbackResolved++;
+            else counts.feedbackUnresolved++;
+            if (java.util.Objects.equals(groupId, base) && matchesReviewStatus(resolved, feedbackStatus)) {
+                feedback.add(toFeedback(item, scopedUsers));
+            }
+        }
+        Map<String, AdminReviewCountsDto> reviewCountsByScope = new LinkedHashMap<>();
+        counters.forEach((scope, counts) -> reviewCountsByScope.put(scope, counts.dto()));
         List<AdminReportedUserDto> reportedUsers = byTarget.entrySet().stream()
-                .map(entry -> toReportedUser(entry.getKey(), entry.getValue(), usersById, admin.id()))
+                .map(entry -> toReportedUser(entry.getKey(), entry.getValue(), scopedUsers, admin.id()))
                 .sorted(Comparator.comparing(AdminReportedUserDto::lastReportedAtIso, Comparator.nullsLast(String::compareTo)).reversed())
                 .toList();
         List<AdminReportedUserDto> blockedUsers = blocked.stream()
                 .filter(user -> java.util.Objects.equals(groupId, reportBaseGroup(user, types)))
-                .map(user -> toBlockedUser(user, allByTarget.getOrDefault(normalize(user.getUserId()), List.of()), usersById, admin.id()))
+                .map(user -> toBlockedUser(user, allByTarget.getOrDefault(normalize(user.getUserId()), List.of()), scopedUsers, admin.id()))
                 .toList();
         return new AdminDashboardDto(
                 admin,
                 reportedUsers,
                 blockedUsers,
-                feedback.stream().map(item -> toFeedback(item, usersById)).toList(),
-                reviewCounts(allReports, allFeedback), reviewCountsByScope);
+                feedback,
+                reviewCountsByScope.getOrDefault(groupId == null ? "main" : groupId,
+                        new AdminReviewCountsDto(0, 0, 0, 0)), reviewCountsByScope);
     }
 
     public AdminDashboardDto warn(String userId, AdminActionRequestDto request) {
@@ -375,35 +380,16 @@ public class AdminModerationService implements com.raxim.myscoutee.domain.conten
                 admin.id()));
     }
 
-    private AdminReviewCountsDto reviewCounts(List<UserReportSubmission> reports, List<UserFeedbackSubmission> feedback) {
-        return new AdminReviewCountsDto(
-                (int) reports.stream().filter(report -> !isResolved(report.getResolvedAtIso())).count(),
-                (int) reports.stream().filter(report -> isResolved(report.getResolvedAtIso())).count(),
-                (int) feedback.stream().filter(item -> !isResolved(item.getResolvedAtIso())).count(),
-                (int) feedback.stream().filter(item -> isResolved(item.getResolvedAtIso())).count());
-    }
+    private static final class ReviewCounts {
+        int reportsUnresolved, reportsResolved, feedbackUnresolved, feedbackResolved;
 
-    private List<UserReportSubmission> filterReportsByStatus(List<UserReportSubmission> reports, String status) {
-        if (!StringUtils.hasText(status)) {
-            return reports;
+        AdminReviewCountsDto dto() {
+            return new AdminReviewCountsDto(reportsUnresolved, reportsResolved, feedbackUnresolved, feedbackResolved);
         }
-        return reports.stream()
-                .filter(report -> matchesReviewStatus(report.getResolvedAtIso(), status))
-                .toList();
     }
 
-    private List<UserFeedbackSubmission> filterFeedbackByStatus(List<UserFeedbackSubmission> feedback, String status) {
-        if (!StringUtils.hasText(status)) {
-            return feedback;
-        }
-        return feedback.stream()
-                .filter(item -> matchesReviewStatus(item.getResolvedAtIso(), status))
-                .toList();
-    }
-
-    private boolean matchesReviewStatus(String resolvedAtIso, String status) {
-        boolean resolved = isResolved(resolvedAtIso);
-        return "resolved".equals(status) ? resolved : !resolved;
+    private boolean matchesReviewStatus(boolean resolved, String status) {
+        return !StringUtils.hasText(status) || resolved == "resolved".equals(status);
     }
 
     private boolean isResolved(String resolvedAtIso) {

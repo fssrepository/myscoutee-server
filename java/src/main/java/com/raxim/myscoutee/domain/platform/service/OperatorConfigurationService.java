@@ -621,9 +621,7 @@ public class OperatorConfigurationService implements com.raxim.myscoutee.domain.
             DeploymentConfiguration configuration) {
         if (!DeploymentConfiguration.SINGLETON_ID.equals(configuration.getId())
                 || configuration.getVersion() == null
-                || configuration.getSchemaVersion() == null
-                || configuration.getSchemaVersion()
-                        != DeploymentConfiguration.SCHEMA_VERSION
+                || !DeploymentConfiguration.SCHEMA_VERSION.equals(configuration.getSchemaVersion())
                 || configuration.getBranding() == null
                 || configuration.getSocialLinks() == null
                 || configuration.getPrivacyContact() == null

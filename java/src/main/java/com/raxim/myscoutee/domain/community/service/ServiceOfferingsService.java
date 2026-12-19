@@ -61,37 +61,63 @@ public class ServiceOfferingsService implements com.raxim.myscoutee.domain.commu
     }
     public Page<Item> page(String actor,String scope,String status,String category,String search,Double distance,int pageSize,String cursor,List<String> serviceIds) {
         if(serviceIds!=null&&serviceIds.size()>100)throw error(HttpStatus.BAD_REQUEST);
-        var ids=serviceIds==null?null:new HashSet<>(serviceIds);
         boolean own="own".equals(scope);
         if (!Set.of("own","discover","all").contains(scope) || !Set.of("draft","published","trash").contains(status)
             || distance!=null && (!Double.isFinite(distance)||distance<1||distance>20000)) throw error(HttpStatus.BAD_REQUEST);
-        var records=own?services.findByBaseGroupIdAndOwnerAccountIdAndStatus(BaseGroups.COMMUNITY_BASE_ID,actor,status)
-            :services.findByBaseGroupIdAndStatus(BaseGroups.COMMUNITY_BASE_ID,"published");
+        List<ServiceOffering> records;
+        if (serviceIds != null) {
+            records = services.findByBaseGroupIdAndStatusAndIdIn(BaseGroups.COMMUNITY_BASE_ID, own ? status : "published", serviceIds);
+        } else {
+            records = own ? services.findByBaseGroupIdAndOwnerAccountIdAndStatus(BaseGroups.COMMUNITY_BASE_ID, actor, status)
+                    : services.findByBaseGroupIdAndStatus(BaseGroups.COMMUNITY_BASE_ID, "published");
+        }
         String needle=search==null?"":search.trim().toLowerCase(Locale.ROOT);
-        records=records.stream().filter(s->ids==null||ids.contains(s.id())).filter(s->!"discover".equals(scope)||!actor.equals(s.ownerAccountId()))
+        records=records.stream().filter(s -> !own || actor.equals(s.ownerAccountId()))
+            .filter(s->!"discover".equals(scope)||!actor.equals(s.ownerAccountId()))
             .filter(s->category==null||category.isBlank()||category.equals(s.category()))
             .filter(s->needle.isEmpty()||(s.title()+"\n"+s.description()).toLowerCase(Locale.ROOT).contains(needle)).toList();
-        var ownerIds=records.stream().map(ServiceOffering::ownerAccountId).distinct().toList();
-        var owners=users.findByWorkspaceGroupIdAndAccountUserIdIn(BaseGroups.COMMUNITY_BASE_ID,ownerIds).stream()
-            .filter(u->!Set.of("inactive","blocked","deleted").contains(Objects.toString(u.getProfileStatus(),"")))
-            .collect(Collectors.toMap(DiscoveryProfile::getAccountUserId,u->u));
-        var viewer=profile(actor);var ratings=ratingByOwner(viewer);
-        var rows=records.stream().filter(s->owners.containsKey(s.ownerAccountId())).map(s->dto(actor,s,owners.get(s.ownerAccountId()),viewer,ratings))
-            .filter(s->distance==null||s.distanceKm()!=null&&s.distanceKm()<=distance)
-            .filter(s->!"discover".equals(scope)||(s.service().maxDistanceKm()==null||s.distanceKm()!=null&&s.distanceKm()<=s.service().maxDistanceKm())
-                &&(s.service().languages().isEmpty()||viewer.getLanguages()!=null&&s.service().languages().stream().anyMatch(viewer.getLanguages()::contains)))
-            .sorted(own?Comparator.comparing((Item i)->i.service().updatedAtIso()).reversed().thenComparing(i->i.service().id())
-                :Comparator.comparing(Item::distanceKm,Comparator.nullsLast(Comparator.naturalOrder())).thenComparing(i->i.service().id())).toList();
+        var accounts = new LinkedHashSet<String>();
+        accounts.add(actor);
+        records.forEach(s -> accounts.add(s.ownerAccountId()));
+        var profiles = users.findByWorkspaceGroupIdAndAccountUserIdIn(BaseGroups.COMMUNITY_BASE_ID, List.copyOf(accounts))
+                .stream().collect(Collectors.toMap(DiscoveryProfile::getAccountUserId, u -> u));
+        var viewer = profiles.get(actor);
+        if (viewer == null) throw error(HttpStatus.NOT_FOUND);
+
+        // Multiple offerings from the same provider share the same rounded distance.
+        var distances = new HashMap<String, Double>();
+        for (var profile : profiles.values()) {
+            if (Set.of("inactive","blocked","deleted").contains(Objects.toString(profile.getProfileStatus(), ""))) continue;
+            Double km = ProfileDistances.distance(profile, viewer);
+            if (distance == null || km != null && km <= distance) distances.put(profile.getAccountUserId(), km);
+        }
+        boolean discover = "discover".equals(scope);
+        var rows = records.stream().filter(s -> distances.containsKey(s.ownerAccountId()))
+                .filter(s -> !discover || s.maxDistanceKm() == null || distances.get(s.ownerAccountId()) != null
+                        && distances.get(s.ownerAccountId()) <= s.maxDistanceKm())
+                .filter(s -> !discover || s.languages().isEmpty() || viewer.getLanguages() != null
+                        && s.languages().stream().anyMatch(viewer.getLanguages()::contains))
+                .sorted(own ? Comparator.comparing(ServiceOffering::updatedAtIso).reversed().thenComparing(ServiceOffering::id)
+                        : Comparator.comparing((ServiceOffering s) -> distances.get(s.ownerAccountId()),
+                                Comparator.nullsLast(Comparator.naturalOrder())).thenComparing(ServiceOffering::id))
+                .toList();
         int page=CommunityCasesService.page(cursor),size=Math.max(1,Math.min(50,pageSize)),start=(int)Math.min((long)page*size,rows.size()),end=Math.min(start+size,rows.size());
-        return new Page<>(rows.subList(start,end),rows.size(),end<rows.size()?""+(page+1):null);
+        if (start == end) return new Page<>(List.of(), rows.size(), null);
+        var ratings = ratingByOwner(viewer);
+        var items = rows.subList(start, end).stream().map(s -> dto(actor, s, profiles.get(s.ownerAccountId()),
+                distances.get(s.ownerAccountId()), ratings)).toList();
+        return new Page<>(items,rows.size(),end<rows.size()?""+(page+1):null);
     }
     private Map<String,Double> ratingByOwner(DiscoveryProfile viewer) {
         return rates.scoresGiven(viewer.getUserId());
     }
     private Item dto(String actor,ServiceOffering s,DiscoveryProfile owner,DiscoveryProfile viewer,Map<String,Double> ratings) {
+        return dto(actor, s, owner, ProfileDistances.distance(owner, viewer), ratings);
+    }
+    private Item dto(String actor, ServiceOffering s, DiscoveryProfile owner, Double distanceKm, Map<String,Double> ratings) {
         if(!s.ownerAccountId().equals(actor)&&Set.of("inactive","blocked","deleted").contains(Objects.toString(owner.getProfileStatus(),"")))throw error(HttpStatus.NOT_FOUND);
         return new Item(com.raxim.myscoutee.domain.community.dto.ServiceOfferingDto.from(s),owner.getUserId(),owner.getName(),owner.getImages()==null||owner.getImages().isEmpty()?null:owner.getImages().getFirst(),
-            ProfileDistances.distance(owner,viewer),ratings.getOrDefault(owner.getUserId(),0d),s.ownerAccountId().equals(actor));
+            distanceKm,ratings.getOrDefault(owner.getUserId(),0d),s.ownerAccountId().equals(actor));
     }
     public Item save(String actor,Save r) {
         validate(actor,r);var old=r.id()==null?null:visible(actor,r.id());

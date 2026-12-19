@@ -19,6 +19,7 @@ public interface IntegrationExternalIdsRepository extends MongoRepository<Integr
             String resourceType,
             Collection<String> externalIds);
 
+    @org.springframework.data.mongodb.repository.Query(fields = "{'internalId':1,'externalId':1,'_id':0}")
     List<IntegrationExternalId> findByOwnerUserIdAndResourceTypeAndInternalIdIn(
             String ownerUserId, String resourceType, Collection<String> internalIds);
 

@@ -57,7 +57,7 @@ class OperatorConfigurationMapperTest {
             JsonNode singleton = seed.get(0);
             assertThat(singleton.path("_id").asText())
                     .isEqualTo(DeploymentConfiguration.SINGLETON_ID);
-            assertThat(singleton.path("schemaVersion").asInt())
+            assertThat(singleton.path("schemaVersion").asText())
                     .isEqualTo(DeploymentConfiguration.SCHEMA_VERSION);
             assertThat(singleton.path("version").asLong()).isZero();
             assertThat(singleton.path("branding").has("themePreset")).isFalse();

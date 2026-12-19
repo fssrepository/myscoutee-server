@@ -13,6 +13,7 @@ import org.springframework.data.mongodb.core.mapping.Document;
         @CompoundIndex(name = "activity_member_owner_user", def = "{'ownerType': 1, 'ownerId': 1, 'userId': 1}", unique = true),
         @CompoundIndex(name = "activity_member_owner_action", def = "{'ownerType': 1, 'ownerId': 1, 'actionAtIso': -1}"),
         @CompoundIndex(name = "activity_member_owner_status", def = "{'ownerType': 1, 'ownerId': 1, 'status': 1, 'actionAtIso': -1}"),
+        @CompoundIndex(name = "activity_member_parent_page", def = "{'ownerType': 1, 'ownerId': 1, 'status': 1, 'actionAtIso': -1, 'userId': 1}"),
         @CompoundIndex(name = "activity_member_user_action", def = "{'ownerType': 1, 'userId': 1, 'actionAtIso': -1}"),
         @CompoundIndex(name = "activity_member_user_owner_status", def = "{'userId': 1, 'ownerId': 1, 'status': 1}"),
         @CompoundIndex(name = "activity_member_status_request", def = "{'ownerType': 1, 'status': 1, 'requestKind': 1}"),

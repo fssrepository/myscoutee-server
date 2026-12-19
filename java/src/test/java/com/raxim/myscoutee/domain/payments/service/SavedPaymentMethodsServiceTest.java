@@ -225,8 +225,6 @@ class SavedPaymentMethodsServiceTest {
         when(methods.findByUserIdAndStatusInOrderByCreatedAtIsoDesc(
                 "user-1", List.of("active", "expired")))
                 .thenReturn(List.of());
-        when(methods.findByUserIdAndStatusOrderByCreatedAtIsoDesc("user-1", "active"))
-                .thenReturn(List.of());
 
         SavedPaymentMethodsService service = new SavedPaymentMethodsService(
                 methods,
@@ -267,8 +265,6 @@ class SavedPaymentMethodsServiceTest {
         when(methods.findByUserIdAndStatusInOrderByCreatedAtIsoDesc(
                 "user-1", List.of("active", "expired")))
                 .thenReturn(List.of(expired, reconnect, selectable));
-        when(methods.findByUserIdAndStatusOrderByCreatedAtIsoDesc("user-1", "active"))
-                .thenReturn(List.of(reconnect, selectable));
 
         SavedPaymentMethodsService service = new SavedPaymentMethodsService(
                 methods,

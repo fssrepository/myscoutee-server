@@ -129,15 +129,19 @@ fn asset_explore_pipeline(
     for k in ["title", "ownerUserId", "assetId"] {
         sort.insert(k, 1);
     }
-    let counts =
-        doc! {"$cond":[{"$eq":["$policiesEnabled",true]},{"$size":{"$ifNull":["$policies",[]]}},0]};
-    let computed = doc! {"assetExploreAvailability":available_quantity(q.start_at_iso.trim(),q.end_at_iso.trim()),"assetExplorePrice":numeric_expression("$pricing.basePrice",0),"assetExplorePolicyCount":counts};
+    let sort_field = if q.order.trim() == "fewest-policies" {
+        doc! {"assetExplorePolicyCount":{"$cond":[{"$eq":["$policiesEnabled",true]},{"$size":{"$ifNull":["$policies",[]]}},0]}}
+    } else {
+        doc! {"assetExplorePrice":numeric_expression("$pricing.basePrice",0)}
+    };
     vec![
         doc! {"$match":filter},
-        doc! {"$addFields":computed},
+        doc! {"$addFields":{"assetExploreAvailability":available_quantity(q.start_at_iso.trim(),q.end_at_iso.trim())}},
         doc! {"$match":{"assetExploreAvailability":{"$gt":0}}},
-        doc! {"$sort":sort},
-        doc! {"$facet":{"metadata":[{"$count":"total"}],"items":[{"$skip":start},{"$limit":size}]}},
+        doc! {"$facet":{
+            "metadata":[{"$count":"total"}],
+            "items":[{"$addFields":sort_field},{"$sort":sort},{"$skip":start},{"$limit":size}]
+        }},
     ]
 }
 

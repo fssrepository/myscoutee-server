@@ -50,9 +50,8 @@ pub fn members<'a>(
         }
         let members = db.collection::<Document>("activityMembers");
         let criteria = doc! {"ownerType":owner,"ownerId":id,"status":status};
-        let total = members.count_documents(criteria.clone()).await?;
         let mut rows = members
-            .find(criteria)
+            .find(criteria.clone())
             .sort(doc! {"userId":1})
             .projection(doc! {"userId":1})
             .skip(offset)
@@ -62,6 +61,9 @@ pub fn members<'a>(
         while let Some(row) = rows.try_next().await? {
             ids.push(row.get_str("userId").unwrap_or_default().trim().to_owned());
         }
+        let total =
+            myscoutee_base::common::page_total(&members, criteria, offset, limit, ids.len())
+                .await?;
         Ok(Some(MemberPage { ids, total }))
     })
 }

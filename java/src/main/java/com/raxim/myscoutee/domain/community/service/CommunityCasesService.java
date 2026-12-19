@@ -107,7 +107,8 @@ public class CommunityCasesService implements com.raxim.myscoutee.domain.communi
                     PageRequest.of(page, limit, Sort.by(Sort.Order.desc("updatedAtIso"), Sort.Order.asc("id"))));
         }
         var groupIds = rows.stream().map(ServiceCase::communityId).filter(Objects::nonNull).distinct().toList();
-        var groupsById = groups.findByIdIn(groupIds).stream().collect(Collectors.toMap(GroupView::id, g -> g));
+        var groupsById = groupIds.isEmpty() ? Map.<String, GroupView>of()
+                : groups.findByIdIn(groupIds).stream().collect(Collectors.toMap(GroupView::id, g -> g));
         var displayIds = rows.stream().flatMap(c -> displayAccounts(c).stream()).collect(Collectors.toSet());
         displayIds.add(actor);
         var people = users.findByUserIdIn(displayIds)

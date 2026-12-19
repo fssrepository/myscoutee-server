@@ -466,7 +466,7 @@ public class AssetsService implements com.raxim.myscoutee.domain.assets.api.Asse
         int normalizedPageSize = Math.max(1, Math.min(100, pageSize == null ? 20 : pageSize.intValue()));
         int normalizedPage = Math.max(0, page == null ? 0 : page.intValue());
         int cursorOffset = parseAssetExploreCursor(cursor);
-        int startIndex = cursorOffset >= 0 ? cursorOffset : normalizedPage * normalizedPageSize;
+        long startIndex = cursorOffset >= 0 ? cursorOffset : (long) normalizedPage * normalizedPageSize;
 
         AssetExploreMongoPage pageResult = queryVisibleExploreAssetsPage(
                 normalizedUserId,
@@ -510,13 +510,18 @@ public class AssetsService implements com.raxim.myscoutee.domain.assets.api.Asse
         var profileIds = new LinkedHashSet<String>();
         profileIds.add(normalizedUserId);
         usersRepository.findByAccountUserId(normalizedUserId).forEach(profile -> profileIds.add(profile.getUserId()));
-        var snapshots = (profileIds.size() == 1
+        long now = System.currentTimeMillis();
+        var visible = (profileIds.size() == 1
                 ? eventParticipationTicketService.queryTicketSnapshotRecordsForUser(normalizedUserId)
                 : eventParticipationTicketService.queryTicketSnapshotRecordsForUsers(profileIds)).stream()
-                .filter(Objects::nonNull)
+                .filter(snapshot -> visibleTicket(snapshot, upcoming, now))
+                .sorted(Comparator.comparingLong(snapshot -> toSortableDate(snapshot.event().getStartAtIso())))
                 .toList();
+        int start = (int) Math.min(visible.size(), (long) normalizedPage * normalizedPageSize);
+        int end = start + Math.min(normalizedPageSize, visible.size() - start);
+        var snapshots = (upcoming ? visible : visible.reversed()).subList(start, end);
         Map<String, AssetOwnerSummary> creatorsByUserId = resolveUserSummaries(snapshots.stream()
-                .map(snapshot -> normalizeId(snapshot.event() == null ? null : snapshot.event().getCreatorUserId()))
+                .map(snapshot -> normalizeId(snapshot.event().getCreatorUserId()))
                 .filter(StringUtils::hasText)
                 .distinct()
                 .toList());
@@ -526,22 +531,9 @@ public class AssetsService implements com.raxim.myscoutee.domain.assets.api.Asse
         if (!groupIds.isEmpty()) mongoTemplate.find(Query.query(Criteria.where("_id").in(groupIds)),
                 com.raxim.myscoutee.domain.groups.api.GroupView.class)
                 .forEach(group -> workspaceNames.put(group.id(), group.name()));
-        List<AssetTicketDto> ordered = snapshots.stream()
+        return new AssetTicketsPageDto(snapshots.stream()
                 .map(snapshot -> toAssetTicketDto(snapshot, creatorsByUserId, workspaceNames))
-                .filter(Objects::nonNull)
-                .sorted(Comparator.comparing((AssetTicketDto item) -> toSortableDate(item.dateIso())))
-                .toList();
-
-        List<AssetTicketDto> visible = new ArrayList<>(ordered.stream()
-                .filter(item -> matchesTicketOrder(item, upcoming))
-                .toList());
-        if (!upcoming) {
-            java.util.Collections.reverse(visible);
-        }
-
-        int startIndex = Math.min(visible.size(), normalizedPage * normalizedPageSize);
-        int endIndex = Math.min(visible.size(), startIndex + normalizedPageSize);
-        return new AssetTicketsPageDto(visible.subList(startIndex, endIndex), visible.size());
+                .toList(), visible.size());
     }
 
     public AssetTicketSyncResponseDto syncTickets(AssetTicketSyncRequestDto request) {
@@ -2529,19 +2521,10 @@ public class AssetsService implements com.raxim.myscoutee.domain.assets.api.Asse
             ParticipationTickets.Snapshot snapshot,
             Map<String, AssetOwnerSummary> creatorsByUserId,
             Map<String, String> workspaceNames) {
-        Event event = snapshot == null ? null : snapshot.event();
-        Ticket credential = snapshot == null ? null : snapshot.credential();
-        if (event == null) {
-            return null;
-        }
+        Event event = snapshot.event();
+        Ticket credential = snapshot.credential();
         String sourceId = normalizeId(event.getSourceId());
         String holderUserId = normalizeId(event.getOwnerUserId());
-        if (!StringUtils.hasText(sourceId) || !StringUtils.hasText(holderUserId)) {
-            return null;
-        }
-        if (credential == null || !StringUtils.hasText(credential.getCode())) {
-            return null;
-        }
         boolean admin = Boolean.TRUE.equals(event.getIsAdmin());
         AssetOwnerSummary creator = creatorsByUserId.get(normalizeId(event.getCreatorUserId()));
         String creatorName = creator != null && StringUtils.hasText(creator.name())
@@ -2731,19 +2714,21 @@ public class AssetsService implements com.raxim.myscoutee.domain.assets.api.Asse
             String startAtIso,
             String endAtIso,
             String order,
-            int startIndex,
+            long startIndex,
             int pageSize) {
         List<AggregationOperation> operations = new ArrayList<>();
         operations.add(context -> new Document("$match", visibleExploreMatchDocument(userId, type, category)));
-        operations.add(context -> new Document("$addFields", new Document()
-                .append("assetExploreAvailability", assetExploreAvailabilityExpression(startAtIso, endAtIso))
-                .append("assetExplorePrice", assetExplorePriceExpression())
-                .append("assetExplorePolicyCount", assetExplorePolicyCountExpression())));
+        operations.add(context -> new Document("$addFields", new Document("assetExploreAvailability",
+                assetExploreAvailabilityExpression(startAtIso, endAtIso))));
         operations.add(context -> new Document("$match", new Document("assetExploreAvailability", new Document("$gt", 0))));
-        operations.add(context -> new Document("$sort", assetExploreSortDocument(order)));
+        Document sortField = "fewest-policies".equals(order)
+                ? new Document("assetExplorePolicyCount", assetExplorePolicyCountExpression())
+                : new Document("assetExplorePrice", assetExplorePriceExpression());
         operations.add(context -> new Document("$facet", new Document()
                 .append("metadata", List.of(new Document("$count", "total")))
                 .append("items", List.of(
+                        new Document("$addFields", sortField),
+                        new Document("$sort", assetExploreSortDocument(order)),
                         new Document("$skip", Math.max(0, startIndex)),
                         new Document("$limit", Math.max(1, pageSize))))));
 
@@ -2760,7 +2745,7 @@ public class AssetsService implements com.raxim.myscoutee.domain.assets.api.Asse
                 .map(document -> mongoTemplate.getConverter().read(Asset.class, document))
                 .filter(Objects::nonNull)
                 .toList();
-        int nextIndex = Math.max(0, startIndex) + items.size();
+        long nextIndex = Math.max(0L, startIndex) + items.size();
         return new AssetExploreMongoPage(items, total, nextIndex < total ? String.valueOf(nextIndex) : null);
     }
 
@@ -5225,21 +5210,15 @@ public class AssetsService implements com.raxim.myscoutee.domain.assets.api.Asse
         return StringUtils.hasText(normalizedValue) ? normalizedValue : fallback;
     }
 
-    private boolean matchesTicketOrder(AssetTicketDto item, boolean upcoming) {
-        long endAtMs = resolveTicketEndAtMs(item);
-        boolean past = endAtMs < System.currentTimeMillis();
-        return upcoming ? !past : past;
-    }
-
-    private long resolveTicketEndAtMs(AssetTicketDto item) {
-        if (item == null) {
-            return Long.MIN_VALUE;
-        }
-        long endAtMs = toSortableDate(item.endAt());
-        if (endAtMs != Long.MIN_VALUE) {
-            return endAtMs;
-        }
-        return toSortableDate(item.dateIso());
+    private boolean visibleTicket(ParticipationTickets.Snapshot snapshot, boolean upcoming, long now) {
+        if (snapshot == null || snapshot.event() == null || snapshot.credential() == null
+                || !StringUtils.hasText(snapshot.credential().getCode())) return false;
+        Event event = snapshot.event();
+        if (!StringUtils.hasText(normalizeId(event.getSourceId()))
+                || !StringUtils.hasText(normalizeId(event.getOwnerUserId()))) return false;
+        long end = toSortableDate(event.getEndAtIso());
+        if (end == Long.MIN_VALUE) end = toSortableDate(event.getStartAtIso());
+        return upcoming == (end >= now);
     }
 
     private long toSortableDate(String value) {

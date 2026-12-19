@@ -5,7 +5,7 @@ use super::{
     realtime_cursor::{payment_totals, realtime_cursor},
 };
 use crate::domain::{
-    assets::service::asset_tickets::{query_tickets, ticket_page},
+    assets::service::asset_tickets::query_tickets,
     content::service::content_moderation::snapshot,
     payments::service::{
         exchange_rate_store::display_euro_rates, saved_payment_methods::cards_available,
@@ -50,8 +50,9 @@ pub async fn realtime(a: &Authenticated, cursor: &str) -> Result<Option<Value>> 
     result["paymentTotals"] = totals;
     result["counters"] = menu;
     result["impressions"] = impressions(&a.db, u).await?;
-    let tickets = query_tickets(&a.db, &a.principal.actor.user_id, "upcoming").await?;
-    result["offlineTicketSnapshot"] = ticket_page(&tickets, 0, 18);
+    let (tickets, total) =
+        query_tickets(&a.db, &a.principal.actor.user_id, "upcoming", 0, 18).await?;
+    result["offlineTicketSnapshot"] = serde_json::json!({"items":tickets, "total":total});
     let following = u.get_document("following").unwrap_or(&empty);
     result["following"] = json!({"organizerIds":profile_strings(following,"organizerIds"),"eventCount":count(following,"eventCount"),"nextExpiryAtIso":following.get("nextExpiryAtIso")});
     result["feedCounters"] = if let Ok(feed) = u.get_document("feedCounters") {

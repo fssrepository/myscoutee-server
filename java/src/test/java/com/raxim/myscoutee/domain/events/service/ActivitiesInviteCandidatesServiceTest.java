@@ -175,8 +175,6 @@ class ActivitiesInviteCandidatesServiceTest {
         when(usersRepository.findByUserIdIn(Set.of("pending-child", "parent-member")))
                 .thenReturn(List.of(pendingUser, parentMember));
 
-
-
         ActivityInviteCandidatesPageDto response = service.queryCandidates(new ActivityInviteCandidatesRequestDto(
                 "active",
                 "asset-1",
@@ -190,6 +188,16 @@ class ActivitiesInviteCandidatesServiceTest {
         assertThat(response.items()).extracting(entry -> entry.userId())
                 .containsExactly("pending-child", "parent-member");
         assertThat(response.total()).isEqualTo(2);
+
+        when(activityMembersRepository.countByOwnerTypeAndOwnerIdAndStatusAndUserIdNotIn(
+                "event", "slot-1", "accepted", Set.of("active", "already-assigned", "pending-child"))).thenReturn(1L);
+        when(usersRepository.findByUserIdIn(Set.of("pending-child"))).thenReturn(List.of(pendingUser));
+        var pendingOnly = service.queryCandidates(new ActivityInviteCandidatesRequestDto(
+                "active", "asset-1", "asset", "slot-1", "event", "recent", 0, 1));
+        assertThat(pendingOnly.items()).extracting(entry -> entry.userId()).containsExactly("pending-child");
+        assertThat(pendingOnly.total()).isEqualTo(2);
+        org.mockito.Mockito.verify(activityMembersRepository).findByOwnerTypeAndOwnerIdAndStatusAndUserIdNotIn(
+                eq("event"), eq("slot-1"), eq("accepted"), any(), any(Pageable.class));
     }
 
     @Test
@@ -280,8 +288,6 @@ class ActivitiesInviteCandidatesServiceTest {
                 .thenReturn(new PageImpl<>(List.of(member)));
         when(usersRepository.findByUserIdIn(Set.of("pending-child", "parent-member")))
                 .thenReturn(List.of(pendingUser, parentMember));
-
-
 
         ActivityInviteCandidatesPageDto response = service.queryCandidates(new ActivityInviteCandidatesRequestDto(
                 "active",

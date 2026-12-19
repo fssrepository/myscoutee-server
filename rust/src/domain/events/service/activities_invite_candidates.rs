@@ -141,13 +141,9 @@ impl Page {
     async fn payment_members(&self, db: &Database, actor: &str, workspace: &str) -> Result<Value> {
         let users = db.collection::<Document>("users");
         let filter = doc! {"workspaceGroupId":workspace,"userId":{"$ne":actor},"profileStatus":{"$nin":["deleted","blocked","inactive"]}};
-        let total = users.count_documents(filter.clone()).await? as usize;
         let offset = self.page * self.size;
-        if offset >= total {
-            return Ok(self.result(vec![], total));
-        }
         let mut rows = users
-            .find(filter)
+            .find(filter.clone())
             .sort(doc! {"name":1,"userId":1})
             .skip(offset as u64)
             .limit(self.size as i64)
@@ -162,7 +158,15 @@ impl Page {
                 &row,
             ))
         }
-        Ok(self.result(items, total))
+        let total = myscoutee_base::common::page_total(
+            &users,
+            filter,
+            offset as u64,
+            self.size as i64,
+            items.len(),
+        )
+        .await?;
+        Ok(self.result(items, total as usize))
     }
 
     async fn parent_members(
@@ -207,7 +211,6 @@ impl Page {
         let filter = doc! {"ownerType":clean(&q.parent_owner_type),"ownerId":clean(&q.parent_owner_id),"status":"accepted",
         "userId":{"$nin":distinct_ids(exclude.iter().map(String::as_str))}};
         let members = db.collection::<Document>("activityMembers");
-        let total = members.count_documents(filter.clone()).await? as usize;
         let start = self.page * self.size;
         let now = iso(OffsetDateTime::now_utc());
         let mut selected: Vec<_> = pending
@@ -228,10 +231,11 @@ impl Page {
             })
             .collect();
         let offset = start.saturating_sub(pending.len());
-        let available = self.size - selected.len();
-        if available > 0 && offset < total {
+        let pending_on_page = selected.len();
+        let available = self.size - pending_on_page;
+        if available > 0 {
             let mut parent = members
-                .find(filter)
+                .find(filter.clone())
                 .projection(doc! {"userId":1,"actionAtIso":1,"metAtIso":1,"metWhere":1})
                 .sort(doc! {"actionAtIso":-1,"userId":1})
                 .skip(offset as u64)
@@ -241,7 +245,16 @@ impl Page {
                 selected.push(Candidate::member(&row, &now))
             }
         }
-        self.render(db, &selected, total + pending.len()).await
+        let total = myscoutee_base::common::page_total(
+            &members,
+            filter,
+            offset as u64,
+            available as i64,
+            selected.len() - pending_on_page,
+        )
+        .await?;
+        self.render(db, &selected, total as usize + pending.len())
+            .await
     }
 
     async fn met_candidates(

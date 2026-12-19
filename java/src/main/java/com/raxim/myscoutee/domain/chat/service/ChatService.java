@@ -54,6 +54,7 @@ import org.springframework.web.server.ResponseStatusException;
 
 import com.raxim.myscoutee.common.config.mongo.MongoSessionMode;
 import com.raxim.myscoutee.common.config.mongo.MongoSessionModeContext;
+import com.raxim.myscoutee.common.mongo.OffsetPageRequest;
 import com.raxim.myscoutee.domain.chat.document.Chat;
 
 import com.raxim.myscoutee.domain.chat.document.ChatMessage;
@@ -282,12 +283,14 @@ public class ChatService implements com.raxim.myscoutee.domain.chat.api.ChatQuer
                 rangeEndIso,
                 false,
                 null);
-        long total = mongoTemplate.count(new Query(criteria), Chat.class);
         Query pageQuery = new Query(criteria)
                 .with(chatPageSort(sort, sortAscending))
                 .skip(offset)
                 .limit(limit);
-        List<ChatDto> items = chatDtosWithMetrics(mongoTemplate.find(pageQuery, Chat.class));
+        var records = mongoTemplate.find(pageQuery, Chat.class);
+        long total = records.size() < limit && (offset == 0 || !records.isEmpty())
+                ? (long) offset + records.size() : mongoTemplate.count(new Query(criteria), Chat.class);
+        List<ChatDto> items = chatDtosWithMetrics(records);
         int endOffset = offset + items.size();
         String nextCursor = endOffset < total && !items.isEmpty()
                 ? Integer.toString(endOffset)
@@ -436,10 +439,10 @@ public class ChatService implements com.raxim.myscoutee.domain.chat.api.ChatQuer
         if (!selectedCaseMatch.isEmpty()) {
             operations.add(context -> new Document("$match", selectedCaseMatch));
         }
-        operations.add(context -> new Document("$sort", chatPageSortDocument(sort, sortAscending)));
         operations.add(context -> new Document("$facet", new Document()
                 .append("metadata", List.of(new Document("$count", "total")))
                 .append("items", List.of(
+                        new Document("$sort", chatPageSortDocument(sort, sortAscending)),
                         new Document("$skip", offset),
                         new Document("$limit", limit)))));
 
@@ -518,8 +521,8 @@ public class ChatService implements com.raxim.myscoutee.domain.chat.api.ChatQuer
         int pageSize = normalizeChatMessagesPageSize(limit);
         int startIndex = normalizeChatMessagesCursor(cursor);
         if (target != null && !StringUtils.hasText(cursor)) {
-            int newer = normalizeLongCount(chatMessagesRepository.countByChatIdAndSentAtIsoGreaterThan(
-                    snapshot.chatId(), target.getSentAtIso()));
+            int newer = normalizeLongCount(chatMessagesRepository.countNewerMessages(
+                    snapshot.chatId(), target.getSentAtIso(), target.getId()));
             startIndex = (newer / pageSize) * pageSize;
         }
         int total = normalizeLongCount(chatMessagesRepository.countByChatId(snapshot.chatId()));
@@ -532,7 +535,7 @@ public class ChatService implements com.raxim.myscoutee.domain.chat.api.ChatQuer
                     userNotificationService.currentUnreadCount(userId));
         }
         List<ChatMessage> messages = chatMessagesRepository
-                .findByChatIdOrderBySentAtIsoDesc(snapshot.chatId(), PageRequest.of(startIndex / pageSize, pageSize))
+                .findByChatIdOrderBySentAtIsoDesc(snapshot.chatId(), new OffsetPageRequest(startIndex, pageSize, Sort.unsorted()))
                 .stream()
                 .filter(Objects::nonNull)
                 .toList();
@@ -583,19 +586,14 @@ public class ChatService implements com.raxim.myscoutee.domain.chat.api.ChatQuer
                 .filter(StringUtils::hasText)
                 .distinct()
                 .toList();
-        if (memberIds.isEmpty()) {
+        if (memberIds.isEmpty() || Boolean.TRUE.equals(pendingOnly)) {
             return new ChatMembersPageResponseDto(List.of(), 0, null);
         }
 
-        long total;
-        List<String> pageMemberIds;
-        if (Boolean.TRUE.equals(pendingOnly)) {
-            return new ChatMembersPageResponseDto(List.of(), 0, null);
-        } else {
-            total = profileDirectory.countByUserIdIn(memberIds);
-            pageMemberIds = memberIds;
-        }
-        List<ChatMemberDto> items = profileDirectory.pageByUserIdIn(pageMemberIds, offset, limit).stream()
+        var profiles = profileDirectory.pageByUserIdIn(memberIds, offset, limit);
+        long total = profiles.size() < limit && (offset == 0 || !profiles.isEmpty())
+                ? (long) offset + profiles.size() : profileDirectory.countByUserIdIn(memberIds);
+        List<ChatMemberDto> items = profiles.stream()
                 .map(user -> chatMapper.toMemberDto(
                         user,
                         MEMBER_STATUS_ACCEPTED))

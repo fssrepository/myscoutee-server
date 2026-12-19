@@ -42,11 +42,11 @@ func Members(ctx context.Context, db *mongo.Database, c *api.Chat, status string
 	}
 	members := db.Collection("activityMembers")
 	filter := bson.M{"ownerType": owner, "ownerId": id, "status": status}
-	total, err := members.CountDocuments(ctx, filter)
+	rows, err := store.Find[bson.M](ctx, members, filter, options.Find().SetSort(bson.D{{Key: "userId", Value: 1}}).SetProjection(bson.M{"userId": 1}).SetSkip(offset).SetLimit(limit))
 	if err != nil {
 		return nil, err
 	}
-	rows, err := store.Find[bson.M](ctx, members, filter, options.Find().SetSort(bson.D{{Key: "userId", Value: 1}}).SetProjection(bson.M{"userId": 1}).SetSkip(offset).SetLimit(limit))
+	total, err := store.PageTotal(ctx, members, filter, offset, limit, len(rows))
 	if err != nil {
 		return nil, err
 	}

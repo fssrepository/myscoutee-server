@@ -137,12 +137,20 @@ func assetExplorePipeline(filter bson.M, q dto.AssetExploreQuery, start, size in
 	for _, k := range []string{"title", "ownerUserId", "assetId"} {
 		sort = append(sort, bson.E{Key: k, Value: 1})
 	}
-	counts := bson.M{"$cond": bson.A{bson.M{"$eq": bson.A{"$policiesEnabled", true}}, bson.M{"$size": bson.M{"$ifNull": bson.A{"$policies", bson.A{}}}}, 0}}
-	computed := bson.M{"assetExploreAvailability": availableQuantity(strings.TrimSpace(q.StartAtISO), strings.TrimSpace(q.EndAtISO)), "assetExplorePrice": numericExpression("$pricing.basePrice", 0), "assetExplorePolicyCount": counts}
+	sortField := bson.M{}
+	if strings.TrimSpace(q.Order) == "fewest-policies" {
+		sortField["assetExplorePolicyCount"] = bson.M{"$cond": bson.A{bson.M{"$eq": bson.A{"$policiesEnabled", true}}, bson.M{"$size": bson.M{"$ifNull": bson.A{"$policies", bson.A{}}}}, 0}}
+	} else {
+		sortField["assetExplorePrice"] = numericExpression("$pricing.basePrice", 0)
+	}
 	return mongo.Pipeline{
-		{{Key: "$match", Value: filter}}, {{Key: "$addFields", Value: computed}},
+		{{Key: "$match", Value: filter}},
+		{{Key: "$addFields", Value: bson.M{"assetExploreAvailability": availableQuantity(strings.TrimSpace(q.StartAtISO), strings.TrimSpace(q.EndAtISO))}}},
 		{{Key: "$match", Value: bson.M{"assetExploreAvailability": bson.M{"$gt": 0}}}},
-		{{Key: "$sort", Value: sort}}, {{Key: "$facet", Value: bson.M{"metadata": bson.A{bson.M{"$count": "total"}}, "items": bson.A{bson.M{"$skip": start}, bson.M{"$limit": size}}}}},
+		{{Key: "$facet", Value: bson.M{
+			"metadata": bson.A{bson.M{"$count": "total"}},
+			"items":    bson.A{bson.M{"$addFields": sortField}, bson.M{"$sort": sort}, bson.M{"$skip": start}, bson.M{"$limit": size}},
+		}}},
 	}
 }
 

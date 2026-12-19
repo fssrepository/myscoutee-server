@@ -87,12 +87,11 @@ public class SavedPaymentMethodsService implements com.raxim.myscoutee.domain.pa
         PaymentSimulatorRegistrationClient.GatewayConfiguration gatewayConfiguration =
                 currentDemoGatewayConfiguration();
         String currentProvider = currentDemoProvider(gatewayConfiguration);
-        List<SavedPaymentMethod> all = orderedVisibleMethods(
-                visibleMethods(ownerId),
-                currentProvider);
+        var visible = visibleMethods(ownerId);
+        List<SavedPaymentMethod> all = orderedVisibleMethods(visible, currentProvider);
         int pageSize = Math.min(MAX_ACTIVE_PAYMENT_METHODS, Math.max(1, size == null ? MAX_ACTIVE_PAYMENT_METHODS : size));
         int pageIndex = Math.max(0, page == null ? 0 : page);
-        int from = Math.min(all.size(), pageIndex * pageSize);
+        int from = (int) Math.min(all.size(), (long) pageIndex * pageSize);
         int to = Math.min(all.size(), from + pageSize);
         PaymentMethodRegistration pending = registrationsRepository
                 .findByUserIdAndStatusOrderByCreatedAtIsoDesc(ownerId, "pending")
@@ -103,7 +102,7 @@ public class SavedPaymentMethodsService implements com.raxim.myscoutee.domain.pa
                 all.subList(from, to).stream().map(this::toDto).toList(),
                 all.size(),
                 to < all.size() ? Integer.toString(pageIndex + 1) : null,
-                activeMethods(ownerId).size() < MAX_ACTIVE_PAYMENT_METHODS
+                visible.stream().filter(method -> ACTIVE.equals(method.getStatus())).count() < MAX_ACTIVE_PAYMENT_METHODS
                         && activeDemoProviderAllowsRegistration(gatewayConfiguration)
                         && pending == null,
                 pending == null ? null : toRegistrationDto(pending, null),
@@ -308,7 +307,7 @@ public class SavedPaymentMethodsService implements com.raxim.myscoutee.domain.pa
         List<Payment> all = paymentsRepository.findByUserIdAndPaymentMethodIdOrderByCreatedDateDesc(ownerId, methodId);
         int pageSize = Math.min(50, Math.max(1, size == null ? 20 : size));
         int pageIndex = Math.max(0, page == null ? 0 : page);
-        int from = Math.min(all.size(), pageIndex * pageSize);
+        int from = (int) Math.min(all.size(), (long) pageIndex * pageSize);
         int to = Math.min(all.size(), from + pageSize);
         List<PaymentHistoryItemDto> items = toHistoryDtos(all.subList(from, to), ownerId);
         var accountSummary = usersRepository.paymentSummary(ownerId).orElse(null);
@@ -349,7 +348,7 @@ public class SavedPaymentMethodsService implements com.raxim.myscoutee.domain.pa
                         .toList();
         int pageSize = Math.min(50, Math.max(1, size == null ? 20 : size));
         int pageIndex = Math.max(0, page == null ? 0 : page);
-        int from = Math.min(all.size(), pageIndex * pageSize);
+        int from = (int) Math.min(all.size(), (long) pageIndex * pageSize);
         int to = Math.min(all.size(), from + pageSize);
         var accountSummary = usersRepository.paymentSummary(ownerId).orElse(null);
         return new PaymentHistoryPageDto(

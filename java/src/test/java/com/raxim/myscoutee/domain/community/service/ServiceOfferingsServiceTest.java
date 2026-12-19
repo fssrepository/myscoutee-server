@@ -16,13 +16,14 @@ import static org.mockito.ArgumentMatchers.*;
 @org.junit.jupiter.api.Tag("standard")
 class ServiceOfferingsServiceTest {
     @org.junit.jupiter.api.Test
-    void emptyDiscoveryUsesPersistedCommunityProfileAndItsRatingIdentity() {
+    void discoveryUsesPersistedProfileForRatingsOnlyWhenReturningServices() {
         var records = mock(ServiceOfferingsRepository.class);
         var profiles = mock(DiscoveryProfiles.class);
         var ratings = mock(com.raxim.myscoutee.domain.affinity.api.AccountRatings.class);
         var service = new ServiceOfferingsService(records, mock(CommunityAuthority.class), profiles,
                 ratings, mock(CommunityMemberships.class));
         var profile = mock(DiscoveryProfile.class);
+        when(profile.getAccountUserId()).thenReturn("account");
         when(profile.getUserId()).thenReturn("group-persisted-profile-uuid");
         doReturn(List.of(profile)).when(profiles).findByWorkspaceGroupIdAndAccountUserIdIn(
                 eq(BaseGroups.COMMUNITY_BASE_ID), eq(List.of("account")));
@@ -32,8 +33,38 @@ class ServiceOfferingsServiceTest {
 
         assertThat(page.items()).isEmpty();
         assertThat(page.total()).isZero();
+        verifyNoInteractions(ratings);
+
+        var offering = new ServiceOffering("service", BaseGroups.COMMUNITY_BASE_ID, "account", "Title", "Description",
+                "maintenance", List.of(), null, List.of(), List.of("account"), false, null, null, "One-time", 60,
+                List.of(), null, "published", "created", "updated", 1L, "");
+        when(records.findByBaseGroupIdAndStatus(BaseGroups.COMMUNITY_BASE_ID, "published")).thenReturn(List.of(offering));
+        assertThat(service.page("account", "all", "published", null, null, null, 10, null).items()).hasSize(1);
         verify(ratings).scoresGiven("group-persisted-profile-uuid");
         verify(profiles, never()).findByUserId(anyString());
+    }
+
+    @org.junit.jupiter.api.Test
+    void selectedServicesKeepStatusAndOwnerScopeWithoutReadingTheCatalog() {
+        var records = mock(ServiceOfferingsRepository.class);
+        var profiles = mock(DiscoveryProfiles.class);
+        var viewer = mock(DiscoveryProfile.class);
+        when(viewer.getAccountUserId()).thenReturn("account");
+        doReturn(List.of(viewer)).when(profiles).findByWorkspaceGroupIdAndAccountUserIdIn(
+                BaseGroups.COMMUNITY_BASE_ID, List.of("account"));
+        var service = new ServiceOfferingsService(records, mock(CommunityAuthority.class), profiles,
+                mock(com.raxim.myscoutee.domain.affinity.api.AccountRatings.class), mock(CommunityMemberships.class));
+        var other = mock(ServiceOffering.class);
+        when(other.ownerAccountId()).thenReturn("other");
+        var ids = List.of("selected");
+        when(records.findByBaseGroupIdAndStatusAndIdIn(BaseGroups.COMMUNITY_BASE_ID, "draft", ids))
+                .thenReturn(List.of(other));
+
+        assertThat(service.page("account", "own", "draft", null, null, null, 10, null, ids).items()).isEmpty();
+        service.page("account", "discover", "draft", null, null, null, 10, null, ids);
+        verify(records).findByBaseGroupIdAndStatusAndIdIn(BaseGroups.COMMUNITY_BASE_ID, "draft", ids);
+        verify(records).findByBaseGroupIdAndStatusAndIdIn(BaseGroups.COMMUNITY_BASE_ID, "published", ids);
+        verifyNoMoreInteractions(records);
     }
 
     @ParameterizedTest

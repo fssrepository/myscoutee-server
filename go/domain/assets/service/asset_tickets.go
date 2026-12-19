@@ -41,14 +41,14 @@ func summarize(ctx context.Context, db *mongo.Database, collection, key string, 
 	return out, nil
 }
 
-func QueryTickets(ctx context.Context, db *mongo.Database, account, order string) ([]bson.M, error) {
+func QueryTickets(ctx context.Context, db *mongo.Database, account, order string, page, size int) ([]bson.M, int, error) {
 	rows := []bson.M{}
 	if account == "" {
-		return rows, nil
+		return rows, 0, nil
 	}
 	profiles, err := data.Find[bson.M](ctx, db.Collection("users"), bson.M{"accountUserId": account}, options.Find().SetProjection(bson.M{"userId": 1}))
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	holders := []string{account}
 	for _, p := range profiles {
@@ -58,8 +58,30 @@ func QueryTickets(ctx context.Context, db *mongo.Database, account, order string
 	}
 	snapshots, err := events.TicketSnapshots(ctx, db, holders)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
+	past := strings.EqualFold(strings.TrimSpace(order), "past")
+	now := time.Now().UnixMilli()
+	snapshots = slices.DeleteFunc(snapshots, func(s events.Snapshot) bool {
+		end := util.SortableDate(text(s.Event, "endAtIso"))
+		if end == 0 {
+			end = util.SortableDate(text(s.Event, "startAtIso"))
+		}
+		return (end < now) != past
+	})
+	slices.SortStableFunc(snapshots, func(a, b events.Snapshot) int {
+		return cmp.Compare(util.SortableDate(text(a.Event, "startAtIso")), util.SortableDate(text(b.Event, "startAtIso")))
+	})
+	if past {
+		slices.Reverse(snapshots)
+	}
+	total := len(snapshots)
+	size = max(1, size)
+	start := total
+	if page = max(0, page); page <= total/size {
+		start = page * size
+	}
+	snapshots = snapshots[start : start+min(size, total-start)]
 	var creators, groups []string
 	for _, s := range snapshots {
 		if id := text(s.Event, "creatorUserId"); id != "" {
@@ -71,31 +93,16 @@ func QueryTickets(ctx context.Context, db *mongo.Database, account, order string
 	}
 	owners, err := summarize(ctx, db, "users", "userId", creators, bson.M{"userId": 1, "name": 1, "images": 1})
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	names, err := summarize(ctx, db, "communityGroups", "_id", groups, bson.M{"name": 1})
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
-	past := strings.EqualFold(strings.TrimSpace(order), "past")
-	now := time.Now().UnixMilli()
 	for _, s := range snapshots {
-		e := s.Event
-		end := util.SortableDate(text(e, "endAtIso"))
-		if end == 0 {
-			end = util.SortableDate(text(e, "startAtIso"))
-		}
-		if (end < now) == past {
-			rows = append(rows, ticket(s, owners[text(e, "creatorUserId")], names[text(e, "workspaceGroupId")]))
-		}
+		rows = append(rows, ticket(s, owners[text(s.Event, "creatorUserId")], names[text(s.Event, "workspaceGroupId")]))
 	}
-	slices.SortStableFunc(rows, func(a, b bson.M) int {
-		return cmp.Compare(util.SortableDate(text(a, "dateIso")), util.SortableDate(text(b, "dateIso")))
-	})
-	if past {
-		slices.Reverse(rows)
-	}
-	return rows, nil
+	return rows, total, nil
 }
 
 func ticket(s events.Snapshot, owner, group bson.M) bson.M {
@@ -138,13 +145,4 @@ func ticket(s events.Snapshot, owner, group bson.M) bson.M {
 		result[k] = text(e, k)
 	}
 	return result
-}
-
-func TicketPage(rows []bson.M, page, size int) bson.M {
-	size = max(1, size)
-	start := len(rows)
-	if page = max(0, page); page <= len(rows)/size {
-		start = page * size
-	}
-	return bson.M{"items": rows[start : start+min(size, len(rows)-start)], "total": len(rows)}
 }

@@ -60,6 +60,8 @@ class IntegrationEventQueryServiceTest {
         var lastPage = service.encounters("owner", "event", 2, 2);
         assertThat(lastPage.pairs()).hasSize(1);
         assertThat(lastPage.nextOffset()).isNull();
+        org.mockito.Mockito.verify(mappings).findByOwnerUserIdAndResourceTypeAndInternalIdIn(
+                "owner", "participant", java.util.Set.of("private-b", "private-c"));
         assertThat(service.event("owner", "event").sourceLink()).isEqualTo(event.getSourceLink());
     }
 

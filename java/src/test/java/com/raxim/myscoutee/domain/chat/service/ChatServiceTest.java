@@ -833,7 +833,11 @@ class ChatServiceTest {
                 .thenReturn(UpdateResult.acknowledged(1L, 1L, null));
         when(chatsRepository.save(any(Chat.class))).thenAnswer(invocation -> invocation.getArgument(0));
 
-        var result = service.queryMessagesPage("chat-1", "viewer", 15, "15");
+        var result = service.queryMessagesPage("chat-1", "viewer", 10, "15");
+
+        verify(chatMessagesRepository).findByChatIdOrderBySentAtIsoDesc(eq("chat-1"),
+                argThat(page -> page.getOffset() == 15 && page.getPageSize() == 10));
+        assertThat(result.nextCursor()).isNull();
 
         assertThat(result.read()).isNotNull();
         assertThat(result.read().messageIds()).containsExactly("m1");
@@ -907,7 +911,6 @@ class ChatServiceTest {
 
         when(selectedProfile.resolveSelectedUserId("viewer")).thenReturn("viewer");
         when(chatsRepository.findByChatId("chat-1")).thenReturn(List.of(viewerChat));
-        when(mongoTemplate.count(any(Query.class), eq(ActivityMember.class))).thenReturn(1L);
         when(mongoTemplate.find(any(Query.class), eq(ActivityMember.class)))
                 .thenReturn(List.of(pendingMember));
         when(usersRepository.findByUserIdIn(any()))
@@ -919,7 +922,7 @@ class ChatServiceTest {
                 .extracting(member -> member.id())
                 .containsExactly("sender");
         assertThat(result.total()).isEqualTo(1);
-        verify(mongoTemplate).count(any(Query.class), eq(ActivityMember.class));
+        verify(mongoTemplate, never()).count(any(Query.class), eq(ActivityMember.class));
         verify(mongoTemplate).find(any(Query.class), eq(ActivityMember.class));
         verify(usersRepository).findByUserIdIn(java.util.Set.of("sender"));
     }
@@ -930,7 +933,6 @@ class ChatServiceTest {
 
         when(selectedProfile.resolveSelectedUserId("viewer")).thenReturn("viewer");
         stubEmptyMenuCounters("viewer");
-        when(mongoTemplate.count(any(Query.class), eq(Chat.class))).thenReturn(1L);
         when(mongoTemplate.find(any(Query.class), eq(Chat.class))).thenReturn(List.of(viewerChat));
 
         assertThat(service.queryChats("viewer")).hasSize(1);
@@ -951,7 +953,6 @@ class ChatServiceTest {
 
         when(selectedProfile.resolveSelectedUserId("viewer")).thenReturn("viewer");
         stubEmptyMenuCounters("viewer");
-        when(mongoTemplate.count(any(Query.class), eq(Chat.class))).thenReturn(3L);
         when(mongoTemplate.find(any(Query.class), eq(Chat.class))).thenReturn(List.of(newChat, oldChat, midChat));
 
         var result = service.queryChatPage(
@@ -970,6 +971,8 @@ class ChatServiceTest {
         assertThat(result.items())
                 .extracting(item -> item.id())
                 .containsExactly("aa-new", "zz-old", "mm-mid");
+        assertThat(result.total()).isEqualTo(3);
+        verify(mongoTemplate, never()).count(any(Query.class), eq(Chat.class));
     }
 
     @Test
@@ -983,7 +986,6 @@ class ChatServiceTest {
         }
         when(selectedProfile.resolveSelectedUserId("viewer")).thenReturn("viewer");
         stubEmptyMenuCounters("viewer");
-        when(mongoTemplate.count(any(Query.class), eq(Chat.class))).thenReturn(6L);
         when(mongoTemplate.find(any(Query.class), eq(Chat.class))).thenReturn(records);
 
         var result = service.queryChatPage("viewer", "all", "date", "desc", null, null, 10, null, null, false, null);
@@ -1043,7 +1045,6 @@ class ChatServiceTest {
 
         when(selectedProfile.resolveSelectedUserId("viewer")).thenReturn("viewer");
         stubEmptyMenuCounters("viewer");
-        when(mongoTemplate.count(any(Query.class), eq(Chat.class))).thenReturn(4L, 1L, 1L);
         when(mongoTemplate.find(any(Query.class), eq(Chat.class))).thenReturn(
                 List.of(serviceChat, groupChat, subEventChat, eventChat),
                 List.of(serviceChat),
@@ -1128,7 +1129,6 @@ class ChatServiceTest {
 
         when(selectedProfile.resolveSelectedUserId("viewer")).thenReturn("viewer");
         stubEmptyMenuCounters("viewer");
-        when(mongoTemplate.count(any(Query.class), eq(Chat.class))).thenReturn(1L);
         when(mongoTemplate.find(any(Query.class), eq(Chat.class))).thenReturn(List.of(groupChat));
         when(mongoTemplate.find(any(Query.class), eq(ActivityEvent.class))).thenReturn(List.of(event));
         ActivitySubEventResource parentResource = resource("event-1", "stage-1", "parent-asset");

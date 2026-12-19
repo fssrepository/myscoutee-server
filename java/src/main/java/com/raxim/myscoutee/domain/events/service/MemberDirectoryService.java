@@ -29,8 +29,11 @@ public class MemberDirectoryService implements MemberDirectory {
     }
     public Page pageByOwnerAndStatus(String ownerType, String ownerId, String status, int offset, int limit) {
         var criteria = org.springframework.data.mongodb.core.query.Criteria.where("ownerType").is(ownerType).and("ownerId").is(ownerId).and("status").is(status);
-        long total = mongo.count(new org.springframework.data.mongodb.core.query.Query(criteria), ActivityMember.class);
         var query = new org.springframework.data.mongodb.core.query.Query(criteria).with(org.springframework.data.domain.Sort.by(org.springframework.data.domain.Sort.Direction.ASC, "userId")).skip(offset).limit(limit);
-        return new Page(total, mongo.find(query, ActivityMember.class));
+        var members = mongo.find(query, ActivityMember.class);
+        long total = members.size() < limit && (offset == 0 || !members.isEmpty())
+                ? (long) offset + members.size()
+                : mongo.count(new org.springframework.data.mongodb.core.query.Query(criteria), ActivityMember.class);
+        return new Page(total, members);
     }
 }

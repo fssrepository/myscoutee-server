@@ -39,6 +39,10 @@ public interface UserRatesRepository extends MongoRepository<UserRate, String> {
 
     List<UserRate> findByOwnerUserId(String ownerUserId);
 
+    @Query(value = "{ 'ownerUserId': ?0, 'campaignId': null, 'scoreGiven': { '$ne': null } }",
+            fields = "{ '_id': 0, 'relatedUserId': 1, 'scoreGiven': 1 }")
+    List<UserRate> findGivenScores(String ownerUserId);
+
     List<UserRate> findByOwnerUserIdAndMode(String ownerUserId, String mode);
 
     @Query(
