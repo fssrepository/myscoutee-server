@@ -848,6 +848,27 @@ class UserRatesServiceTest {
     }
 
     @Test
+    void firstPageCountsAllVisibleFiltersAndContinuationOmitsTheSnapshot() {
+        var users = Map.of("a", user("a", "Alice", List.of()), "b", user("b", "Bob", List.of()),
+                "c", user("c", "Carol", List.of()), "d", user("d", "Dan", List.of()));
+        var service = queryService(users, List.of(
+                singleStoredRate("first", "a", "b", 7, 9, "2026-05-08T11:00:00Z"),
+                singleStoredRate("second", "a", "c", 6, 8, "2026-05-08T10:00:00Z"),
+                singleStoredRate("given", "a", "d", 9, 0, "2026-05-08T09:00:00Z")));
+
+        var page = service.queryActivityRatePage("a", "single", "mutual", "date", "desc", "recent",
+                false, null, 1, null, null);
+        assertThat(page.items()).hasSize(1);
+        assertThat(page.rateCounters().regular()).containsEntry("individual-mutual", 2)
+                .containsEntry("individual-given", 1);
+        assertThat(page.nextCursor()).isNotBlank();
+        var next = service.queryActivityRatePage("a", "single", "mutual", "date", "desc", "recent",
+                false, page.nextCursor(), 1, null, null);
+        assertThat(next.items()).hasSize(1).doesNotContainAnyElementsOf(page.items());
+        assertThat(next.rateCounters()).isNull();
+    }
+
+    @Test
     void activityRateRelevanceSortUsesHarmonicMutualScore() {
         Users owner = user("owner", "Owner", List.of("music"));
         Users balancedUser = user("balanced", "Balanced", List.of("music"));

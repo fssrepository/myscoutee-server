@@ -29,15 +29,18 @@ class ChatReviewServiceTest {
         assertThat(service.reported("chat", "message", "reporter", "target")).isNull();
         verify(messages, never()).findByChatIdOrderBySentAtIsoDesc(anyString(), any(Pageable.class));
     }
-    @Test void verifiedReportReturnsOnlyTheExistingFiftyMessageWindowInChronologicalOrder() {
-        var chat = chat(); when(chat.getTitle()).thenReturn("Reported conversation");
-        var newest = message("message", "target"); var older = message("older", "reporter");
-        when(messages.findByChatIdAndMessageId("chat", "message")).thenReturn(Optional.of(newest));
-        when(messages.findByChatIdOrderBySentAtIsoDesc("chat", org.springframework.data.domain.PageRequest.of(0, 50))).thenReturn(List.of(newest, older));
-        var result = service.reported("chat", "message", "reporter", "target");
+    @Test void oldReportReturnsTheVerifiedMessageWithoutLoadingRecentHistory() {
+        var chat = chat();
+        when(chat.getTitle()).thenReturn("Reported conversation");
+        var original = message("older", "target");
+        when(messages.findByChatIdAndMessageId("chat", "older")).thenReturn(Optional.of(original));
+        var result = service.reported("chat", "older", "reporter", "target");
         assertThat(result.title()).isEqualTo("Reported conversation");
-        assertThat(result.messages()).extracting(com.raxim.myscoutee.domain.administration.dto.AdminDtos.AdminChatMessageDto::id).containsExactly("older", "message");
+        assertThat(result.messages()).singleElement().satisfies(item -> assertThat(item.id()).isEqualTo("older"));
+        verify(messages).findByChatIdAndMessageId("chat", "older");
+        verifyNoMoreInteractions(messages);
     }
+
     @Test void previousCaseParticipantCannotAttachEvidenceFromAStoredChatCopy() {
         var chat = chat();
         when(chat.getChannelType()).thenReturn("case");

@@ -67,12 +67,20 @@ func ratePage(q dto.RateQuery, items []dto.RateMenuItem, result *dto.ActivityRat
 	badge := q.SocialBadgeEnabled != nil && *q.SocialBadgeEnabled
 	start, end := rateMillis(rateText(q.RangeStartISO), 0, false), rateMillis(rateText(q.RangeEndISO), math.MaxInt64, true)
 	rows := []rateProjection{}
+	if rateText(q.Cursor) == "" {
+		result.RateCounters = &dto.RateCounters{Regular: make(map[string]int), Social: make(map[string]int)}
+	}
 	for _, v := range items {
-		if dir != v.Direction || mode == "single" && v.Mode != "individual" || mode == "pair" && v.Mode != "pair" || mode != "single" && mode != "pair" {
-			continue
+		socialContext := rateText(v.SocialContext)
+		social := v.Mode == "individual" && socialContext == "friends-in-common" || v.Mode == "pair" && socialContext == "separated-friends"
+		if counters := result.RateCounters; counters != nil {
+			counts := counters.Regular
+			if social {
+				counts = counters.Social
+			}
+			counts[v.Mode+"-"+v.Direction]++
 		}
-		social := rateText(v.SocialContext)
-		if badge != (mode == "single" && social == "friends-in-common" || mode == "pair" && social == "separated-friends") {
+		if badge != social || dir != v.Direction || mode == "single" && v.Mode != "individual" || mode == "pair" && v.Mode != "pair" || mode != "single" && mode != "pair" {
 			continue
 		}
 		at := rateMillis(v.HappenedAt, 0, false)

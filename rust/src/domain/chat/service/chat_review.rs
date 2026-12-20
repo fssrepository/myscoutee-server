@@ -42,7 +42,6 @@ pub async fn reported(
     chat_id: &str,
     message_id: &str,
 ) -> Result<(Option<String>, Vec<serde_json::Value>), Error> {
-    use myscoutee_base::domain::chat::repository::queries::message_page;
     use serde_json::json;
     let empty = (None, Vec::new());
     if [reporter, target, chat_id, message_id].contains(&"") {
@@ -57,14 +56,19 @@ pub async fn reported(
     if !chat.member_ids.iter().any(|id| id.trim() == target) {
         return Ok(empty);
     }
-    if !message(db, chat_id, message_id).await?.is_some_and(|m| {
-        m.id == message_id && m.sender_avatar.is_some_and(|s| s.id.trim() == target)
-    }) {
+    let Some(m) = message(db, chat_id, message_id).await? else {
         return Ok(empty);
-    }
-    let messages=message_page(db,chat_id,0,50).await?.into_iter().rev().map(|m|{
- let avatar=m.sender_avatar.as_ref();
- json!({"id":m.id,"sender":m.sender,"senderUserId":avatar.map(|s|&s.id),"senderInitials":avatar.map(|s|&s.initials),"senderGender":avatar.map(|s|&s.gender),"text":m.text,"time":m.time,"sentAtIso":m.sent_at_iso})
- }).collect();
-    Ok((Some(chat.title), messages))
+    };
+    let Some(avatar) = m
+        .sender_avatar
+        .filter(|s| m.id == message_id && s.id.trim() == target)
+    else {
+        return Ok(empty);
+    };
+    let row = json!({
+        "id": m.id, "sender": m.sender, "senderUserId": avatar.id,
+        "senderInitials": avatar.initials, "senderGender": avatar.gender,
+        "text": m.text, "time": m.time, "sentAtIso": m.sent_at_iso
+    });
+    Ok((Some(chat.title), vec![row]))
 }

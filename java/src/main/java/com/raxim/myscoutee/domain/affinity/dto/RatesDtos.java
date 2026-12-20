@@ -40,12 +40,19 @@ public final class RatesDtos {
 
     }
 
+    public record RateCountersDto(Map<String, Integer> regular, Map<String, Integer> social) {
+        public RateCountersDto() {
+            this(new java.util.LinkedHashMap<>(), new java.util.LinkedHashMap<>());
+        }
+    }
+
     public record ActivityRatePageResponseDto(
             List<RateMenuItemDto> items,
             Integer total,
             String nextCursor,
             List<UserDto> users,
-            Integer gameCounter) {
+            Integer gameCounter,
+            RateCountersDto rateCounters) {
     }
 
     public record UserRateRecordDto(

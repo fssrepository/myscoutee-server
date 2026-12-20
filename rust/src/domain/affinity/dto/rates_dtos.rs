@@ -25,7 +25,15 @@ pub struct RateMenuItem {
 
 #[derive(Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
+pub struct RateCounters {
+    pub regular: std::collections::BTreeMap<String, usize>,
+    pub social: std::collections::BTreeMap<String, usize>,
+}
+
+#[derive(Clone, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct ActivityRatePageResponse {
+    pub rate_counters: Option<RateCounters>,
     pub items: Vec<RateMenuItem>,
     pub total: usize,
     pub next_cursor: Option<String>,

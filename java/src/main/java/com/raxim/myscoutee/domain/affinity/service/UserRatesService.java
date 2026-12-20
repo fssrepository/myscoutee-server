@@ -42,6 +42,7 @@ import com.raxim.myscoutee.domain.affinity.document.UserRate;
 import com.raxim.myscoutee.domain.accounts.dto.RatingSessionDto;
 import com.raxim.myscoutee.domain.accounts.dto.AuthDtos.UserDto;
 import com.raxim.myscoutee.domain.affinity.dto.RatesDtos.ActivityRatePageResponseDto;
+import com.raxim.myscoutee.domain.affinity.dto.RatesDtos.RateCountersDto;
 import com.raxim.myscoutee.domain.affinity.dto.RatesDtos.RateMenuItemDto;
 import com.raxim.myscoutee.domain.affinity.dto.RatesDtos.UserRateRecordDto;
 import com.raxim.myscoutee.domain.affinity.dto.RatesDtos.RatingSnapshotDto;
@@ -208,8 +209,9 @@ public class UserRatesService implements com.raxim.myscoutee.domain.affinity.api
         int gameCounter = currentUser == null
                 ? 0
                 : Math.max(0, Objects.requireNonNullElse(currentUser.gameCount(), 0));
+        RateCountersDto counters = StringUtils.hasText(cursor) ? null : new RateCountersDto();
         if (!StringUtils.hasText(ownerUserId) || !StringUtils.hasText(mode) || !StringUtils.hasText(direction)) {
-            return new ActivityRatePageResponseDto(List.of(), 0, null, List.of(), gameCounter);
+            return new ActivityRatePageResponseDto(List.of(), 0, null, List.of(), gameCounter, counters);
         }
 
         String sort = normalizeQuerySort(sortValue);
@@ -218,17 +220,24 @@ public class UserRatesService implements com.raxim.myscoutee.domain.affinity.api
         long rangeStartMs = parseRangeBoundaryMillis(rangeStartIso, 0L, false);
         long rangeEndMs = parseRangeBoundaryMillis(rangeEndIso, Long.MAX_VALUE, true);
         if (rangeStartMs > rangeEndMs) {
-            return new ActivityRatePageResponseDto(List.of(), 0, null, List.of(), gameCounter);
+            return new ActivityRatePageResponseDto(List.of(), 0, null, List.of(), gameCounter, counters);
         }
 
-        List<RatePageProjection> projections = queryNormalizedRateItems(currentUser, ownerUserId, campaignId).stream()
-                .filter(item -> matchesRequestedMode(item, mode))
-                .filter(item -> direction.equals(item.direction()))
-                .filter(item -> matchesSocialBadgeFilter(item, mode, socialBadgeEnabled))
-                .filter(item -> isWithinRange(item, rangeStartMs, rangeEndMs))
-                .map(this::toRatePageProjection)
-                .filter(Objects::nonNull)
-                .toList();
+        List<RatePageProjection> projections = new ArrayList<>();
+        for (var item : queryNormalizedRateItems(currentUser, ownerUserId, campaignId)) {
+            // The badges cover the whole campaign, independently of the visible calendar range.
+            boolean social = isSocialRate(item);
+            if (counters != null) {
+                var bucket = social ? counters.social() : counters.regular();
+                bucket.merge(item.mode() + "-" + item.direction(), 1, Integer::sum);
+            }
+            if (social != socialBadgeEnabled || !matchesRequestedMode(item, mode)
+                    || !direction.equals(item.direction()) || !isWithinRange(item, rangeStartMs, rangeEndMs)) {
+                continue;
+            }
+            var projection = toRatePageProjection(item);
+            if (projection != null) projections.add(projection);
+        }
 
         List<RateMenuItemDto> items = dedupeRatePageProjections(projections).stream()
                 .sorted(ratePageComparator(sort, groupDirection, innerOrder))
@@ -244,7 +253,7 @@ public class UserRatesService implements com.raxim.myscoutee.domain.affinity.api
                 : null;
         List<UserDto> users = profileCards.queryUsersByIds(resolveDisplayUserIds(pageItems));
 
-        return new ActivityRatePageResponseDto(pageItems, items.size(), nextCursor, users, gameCounter);
+        return new ActivityRatePageResponseDto(pageItems, items.size(), nextCursor, users, gameCounter, counters);
     }
 
     // Keep the read/merge/write for concurrent pair votes together, like edge recomputation.
@@ -1497,17 +1506,11 @@ public class UserRatesService implements com.raxim.myscoutee.domain.affinity.api
         return Math.max(1, record.getBridgeCount());
     }
 
-    private boolean matchesSocialBadgeFilter(RateMenuItemDto item, String mode, boolean socialBadgeEnabled) {
-        String socialContext = normalizeOptionalText(item == null ? null : item.socialContext());
-        if ("single".equals(mode)) {
-            boolean friendsInCommon = "friends-in-common".equals(socialContext);
-            return socialBadgeEnabled ? friendsInCommon : !friendsInCommon;
-        }
-        if ("pair".equals(mode)) {
-            boolean insideNetwork = "separated-friends".equals(socialContext);
-            return socialBadgeEnabled ? insideNetwork : !insideNetwork;
-        }
-        return true;
+    private boolean isSocialRate(RateMenuItemDto item) {
+        String socialContext = normalizeOptionalText(item.socialContext());
+        return "pair".equals(item.mode())
+                ? "separated-friends".equals(socialContext)
+                : "friends-in-common".equals(socialContext);
     }
 
     private String resolveResponseId(UserRate record) {

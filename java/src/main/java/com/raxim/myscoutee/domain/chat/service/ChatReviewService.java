@@ -1,6 +1,5 @@
 package com.raxim.myscoutee.domain.chat.service;
 import java.util.*;
-import org.springframework.data.domain.PageRequest;
 import org.springframework.util.StringUtils;
 import com.raxim.myscoutee.domain.chat.document.Chat;
 import com.raxim.myscoutee.domain.chat.document.ChatMessage;
@@ -14,18 +13,7 @@ public class ChatReviewService implements ChatReview {
     private final ChatsRepository chatsRepository;
     private final ChatMessagesRepository chatMessagesRepository;
     public ChatReviewService(ChatsRepository chats, ChatMessagesRepository messages) { chatsRepository = chats; chatMessagesRepository = messages; }
-    public ReportedChat reported(String chatId, String messageId, String reporterId, String targetId) {
-        var chat = resolveReportedChat(chatId, messageId, reporterId, targetId);
-        return chat == null ? null : new ReportedChat(chat.getTitle(), recentReportedChatMessages(chat.getChatId()));
-    }
-    private List<AdminChatMessageDto> recentReportedChatMessages(String chatId) {
-        List<ChatMessage> messages = new ArrayList<>(chatMessagesRepository
-                .findByChatIdOrderBySentAtIsoDesc(chatId, PageRequest.of(0, 50)));
-        java.util.Collections.reverse(messages);
-        return messages.stream().map(this::toChatMessage).toList();
-    }
-
-    private Chat resolveReportedChat(String requestedChatId, String requestedMessageId, String requestedReporterId, String requestedTargetId) {
+    public ReportedChat reported(String requestedChatId, String requestedMessageId, String requestedReporterId, String requestedTargetId) {
         String chatId = normalize(requestedChatId);
         String messageId = normalize(requestedMessageId);
         String reporterUserId = normalize(requestedReporterId);
@@ -38,7 +26,11 @@ public class ChatReviewService implements ChatReview {
         }
         return chatsRepository.findByOwnerUserIdAndChatId(reporterUserId, chatId)
                 .filter(chat -> chatIncludesMember(chat, targetUserId))
-                .filter(chat -> chatContainsReportedMessage(chat, messageId, targetUserId))
+                .flatMap(chat -> chatMessagesRepository.findByChatIdAndMessageId(chat.getChatId(), messageId)
+                        .filter(message -> messageId.equals(normalize(message.getId()))
+                                && message.getSenderAvatar() != null
+                                && targetUserId.equals(normalize(message.getSenderAvatar().getId())))
+                        .map(message -> new ReportedChat(chat.getTitle(), List.of(toChatMessage(message)))))
                 .orElse(null);
     }
 
@@ -50,18 +42,6 @@ public class ChatReviewService implements ChatReview {
         return chat.getMemberIds().stream()
                 .map(this::normalize)
                 .anyMatch(normalizedUserId::equals);
-    }
-
-    private boolean chatContainsReportedMessage(Chat chat, String messageId, String targetUserId) {
-        String normalizedMessageId = normalize(messageId);
-        String normalizedTargetUserId = normalize(targetUserId);
-        if (chat == null || !StringUtils.hasText(normalizedMessageId) || !StringUtils.hasText(normalizedTargetUserId)) {
-            return false;
-        }
-        return chatMessagesRepository.findByChatIdAndMessageId(chat.getChatId(), normalizedMessageId).stream()
-                .anyMatch(message -> normalizedMessageId.equals(normalize(message.getId()))
-                        && message.getSenderAvatar() != null
-                        && normalizedTargetUserId.equals(normalize(message.getSenderAvatar().getId())));
     }
 
     private AdminChatMessageDto toChatMessage(ChatMessage message) {

@@ -22,12 +22,18 @@ type RateMenuItem struct {
 	RatingDomain        *string `json:"ratingDomain"`
 }
 
+type RateCounters struct {
+	Regular map[string]int `json:"regular"`
+	Social  map[string]int `json:"social"`
+}
+
 type ActivityRatePageResponse struct {
-	Items       []RateMenuItem `json:"items"`
-	Total       int            `json:"total"`
-	NextCursor  *string        `json:"nextCursor"`
-	Users       []bson.M       `json:"users"`
-	GameCounter int32          `json:"gameCounter"`
+	RateCounters *RateCounters  `json:"rateCounters"`
+	Items        []RateMenuItem `json:"items"`
+	Total        int            `json:"total"`
+	NextCursor   *string        `json:"nextCursor"`
+	Users        []bson.M       `json:"users"`
+	GameCounter  int32          `json:"gameCounter"`
 }
 
 type RateQuery struct {

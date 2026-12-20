@@ -72,20 +72,31 @@ fn page(q: &RateQuery, items: Vec<Item>, result: &mut Page) {
         true,
     );
     let mut rows = Vec::new();
+    if q.cursor.as_deref().unwrap_or_default().trim().is_empty() {
+        result.rate_counters = Some(Default::default());
+    }
     for v in items {
+        let social = matches!(
+            (v.mode.as_str(), v.social_context.as_deref()),
+            ("individual", Some("friends-in-common")) | ("pair", Some("separated-friends"))
+        );
+        if let Some(counters) = &mut result.rate_counters {
+            let counts = if social {
+                &mut counters.social
+            } else {
+                &mut counters.regular
+            };
+            *counts
+                .entry(format!("{}-{}", v.mode, v.direction))
+                .or_default() += 1;
+        }
         if v.direction != dir
+            || social != q.social_badge_enabled.unwrap_or(false)
             || !matches!(
                 (mode.as_str(), v.mode.as_str()),
                 ("single", "individual") | ("pair", "pair")
             )
         {
-            continue;
-        }
-        let social = matches!(
-            (mode.as_str(), v.social_context.as_deref()),
-            ("single", Some("friends-in-common")) | ("pair", Some("separated-friends"))
-        );
-        if social != q.social_badge_enabled.unwrap_or(false) {
             continue;
         }
         let at = millis(&v.happened_at, 0, false);

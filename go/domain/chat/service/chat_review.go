@@ -47,17 +47,9 @@ func Reported(ctx context.Context, db *mongo.Database, reporter, target, chatID,
 	if err != nil || m == nil || m.ID != messageID || m.SenderAvatar == nil || strings.TrimSpace(m.SenderAvatar.ID) != target {
 		return nil, empty, err
 	}
-	page, err := repository.MessagePage(ctx, db, chatID, 0, 50)
-	if err != nil {
-		return nil, nil, err
-	}
-	messages := make([]bson.M, 0, len(page))
-	for _, message := range slices.Backward(page) {
-		row := bson.M{"id": message.ID, "sender": message.Sender, "senderUserId": nil, "senderInitials": nil, "senderGender": nil, "text": message.Text, "time": message.Time, "sentAtIso": message.SentAtISO}
-		if avatar := message.SenderAvatar; avatar != nil {
-			row["senderUserId"], row["senderInitials"], row["senderGender"] = avatar.ID, avatar.Initials, avatar.Gender
-		}
-		messages = append(messages, row)
-	}
-	return chat.Title, messages, nil
+	return chat.Title, []bson.M{{
+		"id": m.ID, "sender": m.Sender, "senderUserId": m.SenderAvatar.ID,
+		"senderInitials": m.SenderAvatar.Initials, "senderGender": m.SenderAvatar.Gender,
+		"text": m.Text, "time": m.Time, "sentAtIso": m.SentAtISO,
+	}}, nil
 }
