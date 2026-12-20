@@ -23,14 +23,14 @@ import org.springframework.web.server.ResponseStatusException;
 
 import com.raxim.myscoutee.domain.integrations.dto.IntegrationDtos.IntegrationAssetSyncRequestDto;
 import com.raxim.myscoutee.domain.integrations.dto.IntegrationDtos.IntegrationCampaignSyncRequestDto;
-import com.raxim.myscoutee.domain.integrations.dto.IntegrationDtos.IntegrationConnectDto;
+import com.raxim.myscoutee.domain.integrations.dto.IntegrationClientDtos.IntegrationConnectDto;
 import com.raxim.myscoutee.domain.integrations.dto.IntegrationDtos.IntegrationEventSyncRequestDto;
 import com.raxim.myscoutee.domain.integrations.dto.IntegrationDtos.IntegrationSyncResponseDto;
 import com.raxim.myscoutee.domain.integrations.dto.IntegrationDtos.IntegrationWatchRequestDto;
 import com.raxim.myscoutee.domain.integrations.dto.IntegrationDtos.IntegrationWatchResponseDto;
 import com.raxim.myscoutee.domain.access.api.AccessPermissions;
 import com.raxim.myscoutee.domain.integrations.service.IntegrationSyncService;
-import com.raxim.myscoutee.domain.integrations.service.IntegrationTokenService.AuthenticatedIntegrationClient;
+import com.raxim.myscoutee.domain.integrations.service.IntegrationTokens.AuthenticatedIntegrationClient;
 import com.raxim.myscoutee.domain.integrations.service.IntegrationWebhookService;
 
 @RestController

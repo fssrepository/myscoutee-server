@@ -31,7 +31,7 @@ import com.raxim.myscoutee.common.config.mongo.MongoSessionModeContext;
 import com.raxim.myscoutee.domain.platform.config.ConfigProperties;
 import com.raxim.myscoutee.domain.help.document.HelpCenterAuditEntry;
 import com.raxim.myscoutee.domain.help.document.HelpCenterRevision;
-import com.raxim.myscoutee.domain.help.dto.HelpCenterDtos.HelpCenterRevisionSaveRequestDto;
+import com.raxim.myscoutee.domain.help.dto.HelpCenterAdminDtos.HelpCenterRevisionSaveRequestDto;
 import com.raxim.myscoutee.domain.help.dto.HelpCenterDtos.HelpCenterSectionDto;
 import com.raxim.myscoutee.domain.help.dto.PrivacyConsentDtos.PrivacyConsentSaveRequestDto;
 import com.raxim.myscoutee.domain.help.repository.HelpCenterAuditRepository;
@@ -140,7 +140,7 @@ class HelpCenterServiceTest {
         when(moderation.baseGroupId("work-admin")).thenReturn("myscoutee-work");
         var dating = revision("dating", 1);
         when(revisionsRepository.findById("dating")).thenReturn(Optional.of(dating));
-        var request = new com.raxim.myscoutee.domain.help.dto.HelpCenterDtos.HelpCenterAdminActionRequestDto("work-admin");
+        var request = new com.raxim.myscoutee.domain.help.dto.HelpCenterAdminDtos.HelpCenterAdminActionRequestDto("work-admin");
         assertThatThrownBy(() -> service.activateRevision("dating", request, "help")).isInstanceOf(org.springframework.web.server.ResponseStatusException.class);
         assertThatThrownBy(() -> service.deleteRevision("dating", request, "help")).isInstanceOf(org.springframework.web.server.ResponseStatusException.class);
         verify(revisionsRepository, never()).save(any());

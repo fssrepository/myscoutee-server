@@ -25,8 +25,8 @@ import com.raxim.myscoutee.domain.administration.dto.AdminDtos.AdminParamsRevert
 import com.raxim.myscoutee.domain.administration.dto.AdminDtos.AdminParamsSaveRequestDto;
 import com.raxim.myscoutee.domain.administration.dto.AdminDtos.AdminParamsStateDto;
 import com.raxim.myscoutee.domain.administration.dto.AdminDtos.AdminStatsDashboardDto;
-import com.raxim.myscoutee.domain.help.dto.HelpCenterDtos.HelpCenterAdminActionRequestDto;
-import com.raxim.myscoutee.domain.help.dto.HelpCenterDtos.HelpCenterRevisionSaveRequestDto;
+import com.raxim.myscoutee.domain.help.dto.HelpCenterAdminDtos.HelpCenterAdminActionRequestDto;
+import com.raxim.myscoutee.domain.help.dto.HelpCenterAdminDtos.HelpCenterRevisionSaveRequestDto;
 import com.raxim.myscoutee.domain.help.dto.HelpCenterDtos.HelpCenterStateDto;
 import com.raxim.myscoutee.domain.content.dto.IdeaPostDtos.IdeaPostAdminActionRequestDto;
 import com.raxim.myscoutee.domain.content.dto.IdeaPostDtos.IdeaPostAdminPageDto;

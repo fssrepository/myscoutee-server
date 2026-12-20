@@ -35,16 +35,16 @@ public final class HelpAdministrationProtocol {
     public static boolean valid(AdminState3 q) { return q!=null && scope(q.scope()) && text(q.adminUserId(),8192) && text(q.documentType(),8192) && text(q.lang(),8192); }
     public record AdminState4(Scope scope, String adminUserId, String documentType, String lang, String contextKey) {}
     public static boolean valid(AdminState4 q) { return q!=null && scope(q.scope()) && text(q.adminUserId(),8192) && text(q.documentType(),8192) && text(q.lang(),8192) && text(q.contextKey(),8192); }
-    public record SaveRevision1(Scope scope, com.raxim.myscoutee.domain.help.dto.HelpCenterDtos.HelpCenterRevisionSaveRequestDto request) {}
+    public record SaveRevision1(Scope scope, com.raxim.myscoutee.domain.help.dto.HelpCenterAdminDtos.HelpCenterRevisionSaveRequestDto request) {}
     public static boolean valid(SaveRevision1 q) { return q!=null && scope(q.scope()); }
-    public record SaveRevision2(Scope scope, com.raxim.myscoutee.domain.help.dto.HelpCenterDtos.HelpCenterRevisionSaveRequestDto request, String documentType) {}
+    public record SaveRevision2(Scope scope, com.raxim.myscoutee.domain.help.dto.HelpCenterAdminDtos.HelpCenterRevisionSaveRequestDto request, String documentType) {}
     public static boolean valid(SaveRevision2 q) { return q!=null && scope(q.scope()) && text(q.documentType(),8192); }
-    public record ActivateRevision1(Scope scope, String revisionId, com.raxim.myscoutee.domain.help.dto.HelpCenterDtos.HelpCenterAdminActionRequestDto request) {}
+    public record ActivateRevision1(Scope scope, String revisionId, com.raxim.myscoutee.domain.help.dto.HelpCenterAdminDtos.HelpCenterAdminActionRequestDto request) {}
     public static boolean valid(ActivateRevision1 q) { return q!=null && scope(q.scope()) && text(q.revisionId(),8192); }
-    public record ActivateRevision2(Scope scope, String revisionId, com.raxim.myscoutee.domain.help.dto.HelpCenterDtos.HelpCenterAdminActionRequestDto request, String documentType) {}
+    public record ActivateRevision2(Scope scope, String revisionId, com.raxim.myscoutee.domain.help.dto.HelpCenterAdminDtos.HelpCenterAdminActionRequestDto request, String documentType) {}
     public static boolean valid(ActivateRevision2 q) { return q!=null && scope(q.scope()) && text(q.revisionId(),8192) && text(q.documentType(),8192); }
-    public record DeleteRevision1(Scope scope, String revisionId, com.raxim.myscoutee.domain.help.dto.HelpCenterDtos.HelpCenterAdminActionRequestDto request) {}
+    public record DeleteRevision1(Scope scope, String revisionId, com.raxim.myscoutee.domain.help.dto.HelpCenterAdminDtos.HelpCenterAdminActionRequestDto request) {}
     public static boolean valid(DeleteRevision1 q) { return q!=null && scope(q.scope()) && text(q.revisionId(),8192); }
-    public record DeleteRevision2(Scope scope, String revisionId, com.raxim.myscoutee.domain.help.dto.HelpCenterDtos.HelpCenterAdminActionRequestDto request, String documentType) {}
+    public record DeleteRevision2(Scope scope, String revisionId, com.raxim.myscoutee.domain.help.dto.HelpCenterAdminDtos.HelpCenterAdminActionRequestDto request, String documentType) {}
     public static boolean valid(DeleteRevision2 q) { return q!=null && scope(q.scope()) && text(q.revisionId(),8192) && text(q.documentType(),8192); }
 }

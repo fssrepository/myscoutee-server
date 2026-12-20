@@ -1,6 +1,7 @@
 package com.raxim.myscoutee.domain.chat.service;
 
 import static com.raxim.myscoutee.domain.chat.service.ChatRecordContext.*;
+import static com.raxim.myscoutee.domain.chat.service.ChatRecordValues.*;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;

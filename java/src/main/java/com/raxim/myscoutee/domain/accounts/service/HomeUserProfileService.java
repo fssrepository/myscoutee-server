@@ -1,5 +1,6 @@
 package com.raxim.myscoutee.domain.accounts.service;
 
+import com.raxim.myscoutee.domain.accounts.api.AccountActions;
 import static com.raxim.myscoutee.domain.accounts.service.AccountCounterMapper.*;
 import static com.raxim.myscoutee.domain.accounts.service.ProfileStatusValues.*;
 import static com.raxim.myscoutee.domain.accounts.service.AccountLocationService.toLocationCoordinatesDto;
@@ -45,16 +46,13 @@ import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
 import org.springframework.web.server.ResponseStatusException;
 
-import com.raxim.myscoutee.domain.accounts.security.firebase.DevelopmentIdentityEmail;
 import com.raxim.myscoutee.domain.accounts.security.firebase.dto.FirebasePrincipal;
 import com.raxim.myscoutee.domain.assets.api.AssetCatalog;
 import com.raxim.myscoutee.domain.events.api.EventHomeReads.Event;
-import static com.raxim.myscoutee.domain.events.api.EventOwnership.Event.STATUS_ACTIVE;
 import com.raxim.myscoutee.domain.events.api.MemberDirectory.Member;
 import com.raxim.myscoutee.domain.feedback.api.FeedbackDirectory.Answer;
 import com.raxim.myscoutee.domain.accounts.document.UserFilterPreferences;
 import com.raxim.myscoutee.domain.accounts.document.UserExperienceProfile;
-import com.raxim.myscoutee.domain.affinity.api.EdgeView;
 import com.raxim.myscoutee.domain.accounts.document.UserFriendship;
 import com.raxim.myscoutee.domain.affinity.api.RatingView;
 import com.raxim.myscoutee.domain.accounts.document.Users;
@@ -63,7 +61,7 @@ import com.raxim.myscoutee.domain.accounts.dto.AuthDtos.UserAssetCountersDto;
 import com.raxim.myscoutee.domain.accounts.dto.AuthDtos.UserByIdResponseDto;
 import com.raxim.myscoutee.domain.accounts.dto.AuthDtos.UserChatCountersDto;
 import com.raxim.myscoutee.domain.accounts.dto.AuthDtos.UserSupportCaseCountersDto;
-import com.raxim.myscoutee.domain.accounts.dto.AuthDtos.UserDeleteRequestDto;
+import com.raxim.myscoutee.domain.accounts.dto.AccountLifecycleDtos.UserDeleteRequestDto;
 import com.raxim.myscoutee.domain.accounts.dto.AuthDtos.ProfileExtDto;
 import com.raxim.myscoutee.domain.accounts.dto.AuthDtos.ProfileExtByIdResponseDto;
 import com.raxim.myscoutee.domain.accounts.dto.AuthDtos.UserDto;
@@ -75,20 +73,20 @@ import com.raxim.myscoutee.domain.accounts.dto.AuthDtos.UserImpressionsDto;
 import com.raxim.myscoutee.domain.accounts.dto.AuthDtos.UserImpressionsSectionDto;
 import com.raxim.myscoutee.domain.accounts.dto.AuthDtos.ProfileDetailGroupDto;
 import com.raxim.myscoutee.domain.accounts.dto.AuthDtos.ProfileDetailRowDto;
-import com.raxim.myscoutee.domain.accounts.dto.AuthDtos.UserLogoutRequestDto;
+import com.raxim.myscoutee.domain.accounts.dto.AccountLifecycleDtos.UserLogoutRequestDto;
 import com.raxim.myscoutee.domain.accounts.dto.AuthDtos.DemoUserListItemDto;
 import com.raxim.myscoutee.domain.accounts.dto.AuthDtos.UserMenuCountersDto;
 import com.raxim.myscoutee.domain.accounts.dto.AuthDtos.UserNotificationPreferencesDto;
 import com.raxim.myscoutee.domain.accounts.dto.AuthDtos.UserPaymentTotalsDto;
 import com.raxim.myscoutee.domain.accounts.dto.AuthDtos.UserPersonalityTraitDto;
-import com.raxim.myscoutee.domain.accounts.dto.AuthDtos.UserLocationEligibilityResponseDto;
+import com.raxim.myscoutee.domain.accounts.dto.UserLocationEligibilityResponseDto;
 import com.raxim.myscoutee.domain.accounts.dto.AuthDtos.UserRealtimeCountersDto;
 import com.raxim.myscoutee.domain.accounts.dto.AuthDtos.UserRealtimeLongPollRequestDto;
 import com.raxim.myscoutee.domain.accounts.dto.AuthDtos.UserRealtimeLongPollResponseDto;
 import com.raxim.myscoutee.domain.accounts.dto.AccountLifecycleDtos.UserSubmitActionResponseDto;
 import com.raxim.myscoutee.domain.assets.dto.AssetsDtos.AssetTicketsPageDto;
 import com.raxim.myscoutee.domain.accounts.dto.ExperienceDtos.ExperienceEntryDto;
-import com.raxim.myscoutee.common.dto.SharedDtos.LocationCoordinatesDto;
+import com.raxim.myscoutee.common.dto.LocationCoordinatesDto;
 import com.raxim.myscoutee.domain.events.api.EventHomeReads;
 import com.raxim.myscoutee.domain.events.api.MemberDirectory;
 import com.raxim.myscoutee.domain.feedback.api.FeedbackDirectory;
@@ -101,7 +99,8 @@ import com.raxim.myscoutee.domain.accounts.repository.UsersRepository;
 import com.raxim.myscoutee.domain.access.api.AccessPermissions;
 
 @Service
-public class HomeUserProfileService implements com.raxim.myscoutee.domain.accounts.api.ProfilePresentation, com.raxim.myscoutee.domain.accounts.api.RatingProfiles,
+public class HomeUserProfileService implements AccountActions<DemoUserListItemDto, UserByIdResponseDto, UserDto, ProfileExtDto, ProfileExtByIdResponseDto>,
+        com.raxim.myscoutee.domain.accounts.api.ProfilePresentation, com.raxim.myscoutee.domain.accounts.api.RatingProfiles,
         ProfileReadCache,
         com.raxim.myscoutee.domain.accounts.api.RatingSession, com.raxim.myscoutee.domain.accounts.api.FeedbackSession, com.raxim.myscoutee.domain.accounts.api.ProfileCards {
 
@@ -216,7 +215,7 @@ public class HomeUserProfileService implements com.raxim.myscoutee.domain.accoun
         this.menuCounters = menuCounters;
     }
     private final UsersRepository usersRepository;
-    private final SelectedProfileService selectedProfile;
+    private final SelectedProfileService<Users> selectedProfile;
     private final UserFilterPreferencesRepository userFilterPreferencesRepository;
     private final UserExperienceProfilesRepository userExperienceProfilesRepository;
     private final AccountLifecycleService lifecycle;
@@ -271,7 +270,7 @@ public class HomeUserProfileService implements com.raxim.myscoutee.domain.accoun
 
     public HomeUserProfileService(
             UsersRepository usersRepository,
-            SelectedProfileService selectedProfile,
+            SelectedProfileService<Users> selectedProfile,
             UserFilterPreferencesRepository userFilterPreferencesRepository,
             UserExperienceProfilesRepository userExperienceProfilesRepository,
             EdgeDirectory userAffinityEdgesRepository,
@@ -364,8 +363,8 @@ public class HomeUserProfileService implements com.raxim.myscoutee.domain.accoun
                 userDto.profileStatus(),
                 userDto.previousProfileStatus(),
                 userDto.deletedAtIso(),
-                isCurrentRequestAdmin(),
-                isCurrentRequestOperator(),
+                SelectedProfileService.isCurrentRequestAdmin(),
+                SelectedProfileService.isCurrentRequestOperator(),
                 userDto.activities(),
                 userDto.notificationPreferences(),
                 userDto.interfaceMode(),
@@ -396,8 +395,8 @@ public class HomeUserProfileService implements com.raxim.myscoutee.domain.accoun
 
     private UserByIdResponseDto buildCurrentPrivilegedPrincipalResponse() {
         Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
-        boolean admin = isCurrentRequestAdmin();
-        boolean operator = isCurrentRequestOperator();
+        boolean admin = SelectedProfileService.isCurrentRequestAdmin();
+        boolean operator = SelectedProfileService.isCurrentRequestOperator();
         if (authentication == null
                 || !(authentication.getPrincipal() instanceof FirebasePrincipal firebasePrincipal)
                 || (!admin && !operator)) {
@@ -597,19 +596,11 @@ public class HomeUserProfileService implements com.raxim.myscoutee.domain.accoun
         userFilterPreferencesRepository.save(document);
     }
 
-    // A display preference must not replace the rest of the profile or rerun registration.
+    @CacheEvict(value = "demo_users", allEntries = true)
     public void saveInterfaceMode(String id, String mode) {
-        if (!StringUtils.hasText(id) || !("lite".equals(mode) || "advanced".equals(mode))) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid interface mode or profile.");
-        }
-        String selected = resolveSelectedUserId(id);
-        if (!id.equals(selected) || !accessControlService.canCurrentActorEditProfile(selected)) {
-            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Cannot change this profile.");
-        }
-        usersRepository.updateInterfaceMode(selected, mode);
+        SelectedProfileService.saveInterfaceMode(selectedProfile, accessControlService, usersRepository, id, mode);
     }
 
-    @CacheEvict(value = "demo_users", allEntries = true)
     public UserDto saveUserProfile(UserDto user) {
         return saveUserProfile(user, null);
     }
@@ -631,14 +622,14 @@ public class HomeUserProfileService implements com.raxim.myscoutee.domain.accoun
         if (existing == null) {
             merged.setAffiliateRegistration(affiliateService.resolveRegistration(affiliateCode, normalizedUserId));
         }
-        requireUniqueEmailOwner(merged);
+        ProfileEmails.requireUniqueEmailOwner(usersRepository, merged);
         boolean shouldTrackForAccountPurge = isAccountPurgeCandidate(merged);
         merged.setAccountPurgePendingCounterTracked(shouldTrackForAccountPurge);
         Users saved;
         try {
             saved = usersRepository.save(merged);
         } catch (DataIntegrityViolationException exception) {
-            throwEmailConflictIfPresent(merged, exception);
+            ProfileEmails.throwEmailConflictIfPresent(usersRepository, merged, exception);
             throw exception;
         }
         affiliateService.recordRegistration(saved.getAffiliateRegistration());
@@ -1204,36 +1195,6 @@ public class HomeUserProfileService implements com.raxim.myscoutee.domain.accoun
                 includeImpressions ? user.getInterfaceMode() : null);
     }
 
-    private boolean isCurrentRequestAdmin() {
-        Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
-        if (authentication == null) {
-            return false;
-        }
-        return authentication.getAuthorities().stream()
-                .anyMatch(authority -> "A".equals(authority.getAuthority()));
-    }
-
-    private boolean isCurrentRequestOperator() {
-        Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
-        if (authentication == null) {
-            return false;
-        }
-        return authentication.getAuthorities().stream()
-                .anyMatch(authority -> "O".equals(authority.getAuthority()));
-    }
-
-    private boolean isCurrentRequestOperatorForUser(String userId) {
-        String normalizedUserId = normalizeId(userId);
-        if (!StringUtils.hasText(normalizedUserId) || !isCurrentRequestOperator()) {
-            return false;
-        }
-        Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
-        if (authentication == null || !(authentication.getPrincipal() instanceof FirebasePrincipal firebasePrincipal)) {
-            return false;
-        }
-        return normalizedUserId.equals(normalizeId(firebasePrincipal.getUserId()));
-    }
-
     private boolean demoLocationRequired(Users user, Map<LocationCoordinatesDto, Boolean> checks) {
         LocationCoordinatesDto point = toLocationCoordinatesDto(user.getLocationCoordinates());
         if (point == null || point.latitude() == null || point.longitude() == null
@@ -1262,15 +1223,6 @@ public class HomeUserProfileService implements com.raxim.myscoutee.domain.accoun
                 safeText(user.getProfileStatus()),
                 nullToEmpty(user.getDeletedAtIso()),
                 baseGroupTypes);
-    }
-
-    private String resolveDemoUserAvatarUrl(Users user) {
-        return normalizeStrings(user.getImages()).stream()
-                .findFirst()
-                .map(imageUrl -> imageUrl.endsWith("/large.webp")
-                        ? imageUrl.substring(0, imageUrl.length() - "/large.webp".length()) + "/small.webp"
-                        : imageUrl)
-                .orElse("");
     }
 
     public Users resolveCurrentUser(String requestedUserId) {
@@ -1551,44 +1503,8 @@ public class HomeUserProfileService implements com.raxim.myscoutee.domain.accoun
         }
     }
 
-
-
     private boolean isUsableUserDocument(Users user) {
         return SelectedProfileService.isUsableUserDocument(user);
-    }
-
-    private boolean isSelectableDemoUserDocument(Users user) {
-        return isSelectableDemoUserDocument(user, "member");
-    }
-
-    private boolean isSelectableDemoUserDocument(Users user, String selectorRole) {
-        if (!isUsableUserDocument(user)
-                || PROFILE_STATUS_ONBOARDING.equals(resolveProfileStatus(user))) {
-            return false;
-        }
-        return switch (selectorRole) {
-            case "admin" -> isDemoAdminUserDocument(user);
-            case "operator" -> isDemoOperatorUserDocument(user);
-            default -> !isDemoAdminUserDocument(user) && !isDemoOperatorUserDocument(user);
-        };
-    }
-
-    private boolean isDemoAdminUserDocument(Users user) {
-        return user != null
-                && (normalizeId(user.getId()).startsWith("admin-demo-")
-                        || "admin".equalsIgnoreCase(safeText(user.getHostTier())));
-    }
-
-    private boolean isDemoOperatorUserDocument(Users user) {
-        return user != null && user.isOperator();
-    }
-
-    private String normalizeDemoSelectorRole(String role) {
-        String normalized = safeText(role).toLowerCase(Locale.ROOT);
-        return switch (normalized) {
-            case "admin", "operator" -> normalized;
-            default -> "member";
-        };
     }
 
     boolean isPublicGameUser(Users user) {
@@ -1997,7 +1913,7 @@ public class HomeUserProfileService implements com.raxim.myscoutee.domain.accoun
         document.setSyncKey(current != null && StringUtils.hasText(current.getSyncKey()) ? current.getSyncKey() : UUID.randomUUID().toString());
         document.setUserId(normalizeId(user.id()));
         document.setEmail(current != null && StringUtils.hasText(current.getWorkspaceGroupId())
-                ? null : resolveStoredEmail(normalizeId(user.id()), current == null ? null : current.getEmail()));
+                ? null : ProfileEmails.resolveStoredEmail(normalizeId(user.id()), current == null ? null : current.getEmail()));
         document.setName(nullToEmpty(user.name()));
         document.setAge(normalizeCount(user.age()));
         document.setBirthday(nullToEmpty(user.birthday()));
@@ -2011,7 +1927,7 @@ public class HomeUserProfileService implements com.raxim.myscoutee.domain.accoun
         document.setStatusText(nullToEmpty(user.statusText()));
         document.setHostTier(nullToEmpty(user.hostTier()));
         document.setOperator((current != null && current.isOperator())
-                || isCurrentRequestOperatorForUser(user.id()));
+                || SelectedProfileService.isCurrentRequestOperatorForUser(user.id()));
         document.setTraitLabel(nullToEmpty(user.traitLabel()));
         document.setCompletion(normalizeCount(user.completion()));
         document.setProfileFormVersion(normalizeCount(user.profileFormVersion()));
@@ -2062,13 +1978,6 @@ public class HomeUserProfileService implements com.raxim.myscoutee.domain.accoun
             document.setHomeGameRateProjectionUpdatedAtIso(Instant.now().toString());
         }
         return document;
-    }
-
-    private boolean isAccountPurgeCandidate(Users user) {
-        String profileStatus = safeText(user == null ? null : user.getProfileStatus());
-        return user != null
-                && StringUtils.hasText(safeText(user.getDeletedAtIso()))
-                && ("deleted".equals(profileStatus) || PROFILE_STATUS_ONBOARDING.equals(profileStatus));
     }
 
     private void saveUserExperienceProfile(String userId, List<ExperienceEntryDto> entries) {
@@ -2128,59 +2037,18 @@ public class HomeUserProfileService implements com.raxim.myscoutee.domain.accoun
         }
         // A workspace profile belongs to the account and never owns its login email.
         if (StringUtils.hasText(user.getWorkspaceGroupId())) return user;
-        String resolvedEmail = resolveAuthenticatedEmailForUser(normalizeId(user.getId()));
+        String resolvedEmail = SelectedProfileService.authenticatedEmail(normalizeId(user.getId()));
         if (!StringUtils.hasText(resolvedEmail) || Objects.equals(safeText(user.getEmail()), resolvedEmail)) {
             return user;
         }
         user.setEmail(resolvedEmail);
-        requireUniqueEmailOwner(user);
+        ProfileEmails.requireUniqueEmailOwner(usersRepository, user);
         try {
             return usersRepository.save(user);
         } catch (DataIntegrityViolationException exception) {
-            throwEmailConflictIfPresent(user, exception);
+            ProfileEmails.throwEmailConflictIfPresent(usersRepository, user, exception);
             throw exception;
         }
-    }
-
-    private void requireUniqueEmailOwner(Users user) {
-        if (user == null) {
-            return;
-        }
-        String normalizedEmail = normalizeUserEmail(user.getEmail());
-        user.setEmail(StringUtils.hasText(normalizedEmail) ? normalizedEmail : null);
-        if (!StringUtils.hasText(normalizedEmail)) {
-            return;
-        }
-        Users currentOwner = usersRepository.findFirstByEmail(normalizedEmail).orElse(null);
-        if (currentOwner != null
-                && !normalizeId(currentOwner.getId()).equals(normalizeId(user.getId()))) {
-            throw new ResponseStatusException(
-                    HttpStatus.CONFLICT,
-                    "This email address is already registered.");
-        }
-    }
-
-    private void throwEmailConflictIfPresent(
-            Users attemptedUser,
-            DataIntegrityViolationException exception) {
-        String normalizedEmail = normalizeUserEmail(
-                attemptedUser == null ? null : attemptedUser.getEmail());
-        if (attemptedUser == null || !StringUtils.hasText(normalizedEmail)) {
-            return;
-        }
-        Users currentOwner = usersRepository.findFirstByEmail(normalizedEmail).orElse(null);
-        if (currentOwner != null
-                && !normalizeId(currentOwner.getId()).equals(
-                        normalizeId(attemptedUser.getId()))) {
-            throw new ResponseStatusException(
-                    HttpStatus.CONFLICT,
-                    "This email address is already registered.",
-                    exception);
-        }
-    }
-
-    private String normalizeUserEmail(String email) {
-        return safeText(email).toLowerCase(Locale.ROOT);
     }
 
     public void evictUserReadCaches(Collection<String> userIds) {
@@ -2219,35 +2087,6 @@ public class HomeUserProfileService implements com.raxim.myscoutee.domain.accoun
 
         user.setPartitionKey(resolvedPartitionKey);
         return usersRepository.save(user);
-    }
-
-    private String resolveStoredEmail(String userId, String fallbackEmail) {
-        String resolvedPrincipalEmail = resolveAuthenticatedEmailForUser(userId);
-        if (StringUtils.hasText(resolvedPrincipalEmail)) {
-            return normalizeUserEmail(resolvedPrincipalEmail);
-        }
-        if (!StringUtils.hasText(fallbackEmail) && userId.startsWith("demo-profile-")) {
-            return DevelopmentIdentityEmail.forProfile(userId);
-        }
-        return normalizeUserEmail(fallbackEmail);
-    }
-
-    private String resolveAuthenticatedEmailForUser(String userId) {
-        String normalizedUserId = normalizeId(userId);
-        if (!StringUtils.hasText(normalizedUserId)) {
-            return "";
-        }
-        Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
-        if (authentication == null || !(authentication.getPrincipal() instanceof FirebasePrincipal firebasePrincipal)) {
-            return "";
-        }
-        String principalUserId = firebasePrincipal.getUser() != null
-                ? normalizeId(firebasePrincipal.getUser().getId())
-                : normalizeId(firebasePrincipal.getUserId());
-        if (!normalizedUserId.equals(principalUserId)) {
-            return "";
-        }
-        return safeText(firebasePrincipal.getEmail());
     }
 
     private boolean isHostingRecordForUser(Event record, String userId) {
@@ -2398,19 +2237,6 @@ public class HomeUserProfileService implements com.raxim.myscoutee.domain.accoun
     private String paymentTotalsFingerprint(Users user) {
         UserPaymentTotalsDto totals = paymentTotalsDto(user);
         return Integer.toHexString(Objects.hash(totals.outgoing(), totals.incoming(), totals.all()));
-    }
-
-    private String resolveStatusCode(String profileStatus, String fallbackStatus) {
-        return switch (safeText(profileStatus)) {
-            case "deleted" -> "D";
-            case "blocked" -> "B";
-            case PROFILE_STATUS_ONBOARDING -> "A";
-            case "inactive" -> "I";
-            case "friends only" -> "F";
-            case "host only" -> "H";
-            case "public" -> "A";
-            default -> StringUtils.hasText(safeText(fallbackStatus)) ? safeText(fallbackStatus) : "A";
-        };
     }
 
     private void applyPreferences(UserFilterPreferences document, UserGameFilterPreferencesDto preferences) {
@@ -3160,26 +2986,8 @@ public class HomeUserProfileService implements com.raxim.myscoutee.domain.accoun
         return source == null ? List.of() : source;
     }
 
-    private List<String> normalizeStrings(List<String> values) {
-        if (values == null || values.isEmpty()) {
-            return List.of();
-        }
-        return values.stream()
-                .filter(Objects::nonNull)
-                .map(String::trim)
-                .filter(StringUtils::hasText)
-                .toList();
-    }
-
     private int normalizeCount(Integer value) {
         return value == null ? 0 : Math.max(0, value);
-    }
-
-    private long resolveDemoUserListLimit(Integer value) {
-        if (value == null) {
-            return Long.MAX_VALUE;
-        }
-        return Math.min(500L, Math.max(1L, value.longValue()));
     }
 
     private String normalizeId(String value) {

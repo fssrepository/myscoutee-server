@@ -49,7 +49,7 @@ import com.raxim.myscoutee.domain.email.document.ScheduledMessageTask;
 import com.raxim.myscoutee.domain.affinity.document.UserAffinityEdge;
 import com.raxim.myscoutee.domain.accounts.document.UserSessionAction;
 import com.raxim.myscoutee.domain.accounts.document.Users;
-import com.raxim.myscoutee.common.dto.SharedDtos.LocationCoordinatesDto;
+import com.raxim.myscoutee.common.dto.LocationCoordinatesDto;
 import com.raxim.myscoutee.domain.affinity.service.AffinityRecomputeTaskService;
 import com.raxim.myscoutee.domain.email.service.ScheduledMessageTaskService;
 import com.raxim.myscoutee.domain.email.service.EmailOutboxStatus;

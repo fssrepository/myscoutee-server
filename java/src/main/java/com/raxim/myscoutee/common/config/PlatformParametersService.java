@@ -10,7 +10,7 @@ import com.raxim.myscoutee.domain.platform.api.SchedulingParameters;
 
 
 @Service
-public class PlatformParametersService implements com.raxim.myscoutee.domain.platform.api.SchedulingPolicy {
+public class PlatformParametersService implements com.raxim.myscoutee.domain.platform.api.JobSchedulingPolicy {
 
     private final SchedulingParameters parameters;
 

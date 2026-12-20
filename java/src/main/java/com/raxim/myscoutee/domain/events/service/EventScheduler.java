@@ -5,7 +5,7 @@ import com.raxim.myscoutee.domain.chat.api.EventConversations;
 import com.raxim.myscoutee.domain.payments.api.CheckoutBaskets;
 import com.raxim.myscoutee.domain.platform.api.JobGroupContext;
 import com.raxim.myscoutee.domain.events.service.EventJobQueries;
-import com.raxim.myscoutee.domain.platform.api.SchedulingPolicy;
+import com.raxim.myscoutee.domain.platform.api.JobSchedulingPolicy;
 
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
@@ -117,7 +117,7 @@ public class EventScheduler implements com.raxim.myscoutee.domain.events.api.Ran
     private final CheckoutBaskets eventCheckoutBasketService;
     private final EventConversations chatService;
     private final NotificationJobs notificationRuleRegistryService;
-    private final SchedulingPolicy platformParametersService;
+    private final JobSchedulingPolicy platformParametersService;
     private final NotificationDelivery notificationOutboxService;
     private ScheduledMongoSessionRunner scheduledMongoSessionRunner;
     private ActivitySubEventStageRuntimeRepository activitySubEventStageRuntimeRepository;
@@ -153,7 +153,7 @@ public class EventScheduler implements com.raxim.myscoutee.domain.events.api.Ran
             CheckoutBaskets eventCheckoutBasketService,
             EventConversations chatService,
             NotificationJobs notificationRuleRegistryService,
-            SchedulingPolicy platformParametersService,
+            JobSchedulingPolicy platformParametersService,
             NotificationDelivery notificationOutboxService,
             ActivityEventSubEventsMapper subEventsMapper,
             EventJobQueries jobGroupScope) {

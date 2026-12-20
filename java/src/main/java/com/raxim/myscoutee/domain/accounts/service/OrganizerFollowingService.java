@@ -14,8 +14,8 @@ import org.springframework.stereotype.Service;
 import org.springframework.web.server.ResponseStatusException;
 import com.raxim.myscoutee.domain.events.api.OrganizerEventReads.Event;
 import com.raxim.myscoutee.domain.accounts.document.Users;
-import com.raxim.myscoutee.domain.accounts.document.Users.FollowingRecord;
-import com.raxim.myscoutee.domain.accounts.api.Friendships;
+import com.raxim.myscoutee.domain.accounts.document.UserProfile.FollowingRecord;
+import com.raxim.myscoutee.domain.accounts.api.FriendshipReads;
 
 /** Following is independent of event watch subscriptions and avatar activity totals.
  * Reads return the stored state. Event mutations and the existing expiry worker own updates. */
@@ -25,8 +25,8 @@ public class OrganizerFollowingService implements com.raxim.myscoutee.domain.acc
     private final com.raxim.myscoutee.domain.accounts.service.AccountJobQueries jobGroupScope;
 
     private final MongoTemplate mongo;
-    private final Friendships friendships;
-    public OrganizerFollowingService(MongoTemplate mongo, Friendships friendships,
+    private final FriendshipReads friendships;
+    public OrganizerFollowingService(MongoTemplate mongo, FriendshipReads friendships,
             com.raxim.myscoutee.domain.events.api.OrganizerEventReads eventOwnership,
             com.raxim.myscoutee.domain.accounts.service.AccountJobQueries jobGroupScope) {
         this.eventOwnership = eventOwnership;

@@ -1104,9 +1104,7 @@ class UserRatesServiceTest {
     private static UserRatesService campaignAware(UserRatesService service, org.springframework.data.mongodb.core.MongoTemplate mongo) {
         var projections = new com.raxim.myscoutee.domain.accounts.service.AccountAffinityProjectionService(mongo, org.mockito.Mockito.mock(com.raxim.myscoutee.domain.accounts.repository.UsersRepository.class), null);
         org.springframework.test.util.ReflectionTestUtils.setField(service, "accountProjections", projections);
-        var friendships = new com.raxim.myscoutee.domain.accounts.service.FriendshipFacts(org.mockito.Mockito.mock(com.raxim.myscoutee.domain.accounts.repository.UserFriendshipsRepository.class), null);
-        org.springframework.test.util.ReflectionTestUtils.setField(friendships, "mongo", mongo);
-        org.springframework.test.util.ReflectionTestUtils.setField(service, "friendships", friendships);
+        service.setFriendships(new com.raxim.myscoutee.domain.accounts.service.FriendshipProjectionService(mongo));
         org.springframework.test.util.ReflectionTestUtils.setField(service, "campaignCatalog",
                 new com.raxim.myscoutee.domain.campaigns.service.CampaignCatalogService(mongo, org.mockito.Mockito.mock(com.raxim.myscoutee.domain.affinity.api.RatingDirectory.class)));
         return service;

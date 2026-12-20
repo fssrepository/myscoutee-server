@@ -1,6 +1,6 @@
 package com.raxim.myscoutee.domain.chat.service;
 
-import com.raxim.myscoutee.domain.chat.dto.ChatDtos.ChatMembersPageResponseDto;
+import com.raxim.myscoutee.domain.chat.dto.ConversationDtos.ChatMembersPageResponseDto;
 
 /** The installed resource-membership owner's paged view. */
 interface ChatMemberPages {

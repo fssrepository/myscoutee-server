@@ -29,7 +29,7 @@ public class ModerationSubmissionService {
     private static final String STATUS_ACCEPTED = "accepted";
     private static final String STATUS_PENDING = "pending";
     private static final String STATUS_DELETED = "deleted";
-    private final SelectedProfileService selectedProfile;
+    private final SelectedProfileService<Users> selectedProfile;
     private final AccountMessages messages;
     private final ChatReview chatReview;
     private final EventHomeReads activityEventsRepository;
@@ -39,7 +39,7 @@ public class ModerationSubmissionService {
     private final OperationalTelemetry adminTelemetryService;
     private RoleNotifications roleNotifications;
 
-    public ModerationSubmissionService(SelectedProfileService selectedProfile, ChatReview chatReview,
+    public ModerationSubmissionService(SelectedProfileService<Users> selectedProfile, ChatReview chatReview,
             EventHomeReads activityEventsRepository, MemberDirectory activityMembersRepository,
             UserFeedback userFeedbackSubmissionsRepository, UserReports userReportSubmissionsRepository,
             OperationalTelemetry adminTelemetryService, org.springframework.context.MessageSource messageSource) {

@@ -3,7 +3,7 @@ package com.raxim.myscoutee.microservices.transport.platform;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
-import com.raxim.myscoutee.common.dto.SharedDtos.LocationCoordinatesDto;
+import com.raxim.myscoutee.common.dto.LocationCoordinatesDto;
 import com.raxim.myscoutee.domain.platform.api.CountryDirectory;
 import java.util.*;
 import org.junit.jupiter.api.Test;

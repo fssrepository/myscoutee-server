@@ -16,7 +16,7 @@ import org.springframework.web.bind.annotation.RestController;
 import com.raxim.myscoutee.domain.content.dto.LandingContentDtos.LandingContentDto;
 import com.raxim.myscoutee.domain.content.dto.LandingContentDtos.SupportedCountryDto;
 import com.raxim.myscoutee.domain.platform.api.CountryDirectory;
-import com.raxim.myscoutee.domain.accounts.dto.AuthDtos.UserLocationEligibilityResponseDto;
+import com.raxim.myscoutee.domain.accounts.dto.UserLocationEligibilityResponseDto;
 import com.raxim.myscoutee.domain.content.dto.IdeaPostDtos.IdeaPostPublicPageDto;
 import com.raxim.myscoutee.domain.help.api.PublicHelpContent;
 import com.raxim.myscoutee.domain.accounts.api.LocationEligibility;

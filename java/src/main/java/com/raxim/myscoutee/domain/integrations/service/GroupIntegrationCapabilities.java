@@ -4,12 +4,12 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import com.raxim.myscoutee.domain.accounts.api.WorkspaceProfile;
-import com.raxim.myscoutee.domain.access.api.AccessPermissions;
+import com.raxim.myscoutee.domain.access.api.ResourcePermissions;
 import com.raxim.myscoutee.domain.groups.api.GroupDirectory;
 import com.raxim.myscoutee.domain.groups.api.IntegrationGroups;
 import com.raxim.myscoutee.domain.integrations.dto.IntegrationAccess;
-import com.raxim.myscoutee.domain.integrations.dto.IntegrationDtos.IntegrationConnectDto;
-import com.raxim.myscoutee.domain.integrations.dto.IntegrationDtos.IntegrationGroupScopeDto;
+import com.raxim.myscoutee.domain.integrations.dto.IntegrationClientDtos.IntegrationConnectDto;
+import com.raxim.myscoutee.domain.integrations.dto.IntegrationClientDtos.IntegrationGroupScopeDto;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
@@ -20,9 +20,9 @@ import org.springframework.web.server.ResponseStatusException;
 class GroupIntegrationCapabilities implements IntegrationProductCapabilities {
     private final IntegrationGroups groups;
     private final GroupDirectory groupRepository;
-    private final AccessPermissions access;
+    private final ResourcePermissions access;
 
-    GroupIntegrationCapabilities(IntegrationGroups groups, GroupDirectory groupRepository, AccessPermissions access) {
+    GroupIntegrationCapabilities(IntegrationGroups groups, GroupDirectory groupRepository, ResourcePermissions access) {
         this.groups = groups;
         this.groupRepository = groupRepository;
         this.access = access;

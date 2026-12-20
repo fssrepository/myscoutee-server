@@ -3,7 +3,7 @@ package com.raxim.myscoutee.domain.notifications.api;
 import java.util.List;
 import com.raxim.myscoutee.domain.notifications.dto.NotificationDtos.*;
 
-public interface NotificationInbox extends NotificationReads, EventInvitationNotifications {
+public interface NotificationInbox extends ChatNotifications, EventInvitationNotifications {
     UserNotificationsPageResponseDto queryPage(
             String recipientUserId,
             String requestedBucket,
@@ -15,7 +15,5 @@ public interface NotificationInbox extends NotificationReads, EventInvitationNot
             String recipientUserId,
             UserNotificationsSyncRequestDto request);
     int markEventInvitationResolved(String recipientUserId, String eventId);
-    int markChatMessagesRead(String recipientUserId, String chatId, List<String> messageIds);
-    int markChatRead(String recipientUserId, String chatId);
     UserNotificationPreferenceDto updateMutedPreference(String recipientUserId, Boolean muted);
 }

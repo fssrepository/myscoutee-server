@@ -82,6 +82,7 @@ class MemberDirectoryHttpTest {
                     remote.findAcceptedByOwnerTypeOwnerIdInAndUserId("event", ids, "user", "accepted"));
             var expected = local.pageByOwnerAndStatus("event", "known", "accepted", 7, 20);
             var actual = remote.pageByOwnerAndStatus("event", "known", "accepted", 7, 20);
+            assertEquals(8, expected.total());
             assertEquals(expected.total(), actual.total()); assertEquals(mapped(expected.items()), actual.items());
             assertEquals(mode.name(), remote.findAll().getFirst().createdUser());
             for (var path : MemberDirectoryProtocol.paths()) {
@@ -148,7 +149,7 @@ class MemberDirectoryHttpTest {
     @Test void ownerErrorsAreUnavailableNotEmptyCollectionsOrFreeVipPricing() throws Exception {
         for (var path : MemberDirectoryProtocol.paths()) {
             if (path.equals(MemberDirectoryProtocol.ALL)) continue;
-            assertEquals(503, request(path, suffix(path, "fail"), body(path, "fail"), TOKEN, "REAL", method(path), "application/json", false).statusCode());
+            assertEquals(503, request(path, suffix(path, "fail"), body(path, "fail"), TOKEN, "REAL", method(path), "application/json", false).statusCode(), path);
         }
         assertEquals(503, assertThrows(RemoteReadException.class, () -> remote.vipPricingOffer("fail", "user")).status());
         assertEquals(503, assertThrows(RemoteReadException.class, () -> remote.findByOwnerTypeAndOwnerIdIn("fail", List.of())).status());
@@ -209,7 +210,7 @@ class MemberDirectoryHttpTest {
                 Query query=c.getArgument(0);
                 assertEquals(7, query.getSkip()); assertEquals(20, query.getLimit());
                 assertEquals(1, query.getSortObject().getInteger("userId"));
-                return list("page");
+                return list("fail".equals(query.getQueryObject().getString("ownerId")) ? "fail" : "page");
             });
             return mongo;
         }

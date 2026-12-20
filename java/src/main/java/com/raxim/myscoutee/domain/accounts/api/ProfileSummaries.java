@@ -2,14 +2,11 @@ package com.raxim.myscoutee.domain.accounts.api;
 
 import java.util.Collection;
 import java.util.List;
-import java.util.Optional;
 import java.util.Set;
 
 /** Existing account directory reads with identity, lifecycle and display facts. */
-public interface ProfileSummaries {
+public interface ProfileSummaries extends ProfileSummary.Lookup {
     List<? extends ProfileSummary> findByProfileStatus(String status);
-    Optional<? extends ProfileSummary> findByUserId(String userId);
-    List<? extends ProfileSummary> findByUserIdIn(Collection<String> userIds);
     List<? extends ProfileSummary> findByWorkspaceGroupIdAndAccountUserIdIn(String groupId, Collection<String> accounts);
     List<? extends ProfileSummary> findByWorkspaceGroupId(String groupId);
     long countByUserIdIn(Collection<String> ids);

@@ -1,6 +1,7 @@
 package com.raxim.myscoutee.domain.accounts.service;
 
 import com.raxim.myscoutee.domain.accounts.document.Users;
+import com.raxim.myscoutee.domain.accounts.document.UserProfile;
 import com.raxim.myscoutee.domain.accounts.repository.UsersRepository;
 import com.raxim.myscoutee.domain.events.dto.CommunityMember;
 import com.raxim.myscoutee.domain.events.api.CommunityMembershipReads;
@@ -65,7 +66,7 @@ public class CommunityGroupProfilesService implements com.raxim.myscoutee.domain
         account.setActiveWorkspaceGroupId(selectedId);
         return selected;
     }
-    public Users current(Users account) {
+    public UserProfile current(UserProfile account) {
         String groupId = account.getActiveWorkspaceGroupId();
         return groupId == null || groupId.isBlank() ? account : select(account.getUserId(), groupId);
     }

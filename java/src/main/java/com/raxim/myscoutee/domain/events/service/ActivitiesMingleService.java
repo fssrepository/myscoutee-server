@@ -41,7 +41,7 @@ import com.raxim.myscoutee.domain.events.repository.ActivityMingleRoundsReposito
 import com.raxim.myscoutee.domain.events.repository.ActivityMingleSessionsRepository;
 import com.raxim.myscoutee.domain.affinity.api.EdgeDirectory;
 import com.raxim.myscoutee.domain.accounts.api.ProfileSummaries;
-import com.raxim.myscoutee.domain.access.api.AccessPermissions;
+import com.raxim.myscoutee.domain.access.api.ResourcePermissions;
 import com.raxim.myscoutee.domain.notifications.api.NotificationDelivery;
 import com.raxim.myscoutee.domain.notifications.api.NotificationDelivery.NotificationIntent;
 
@@ -62,7 +62,7 @@ public class ActivitiesMingleService {
     private final ProfileSummaries usersRepository;
     private final EdgeDirectory userAffinityEdgesRepository;
     private final ActivitiesMembersService activitiesMembersService;
-    private final AccessPermissions accessControlService;
+    private final ResourcePermissions accessControlService;
     private final NotificationDelivery notificationOutboxService;
     private final com.raxim.myscoutee.domain.groups.api.GroupDirectory groups;
     private final EventGeneratorByMingle generator = new EventGeneratorByMingle();
@@ -74,7 +74,7 @@ public class ActivitiesMingleService {
             ProfileSummaries usersRepository,
             EdgeDirectory userAffinityEdgesRepository,
             ActivitiesMembersService activitiesMembersService,
-            AccessPermissions accessControlService,
+            ResourcePermissions accessControlService,
             NotificationDelivery notificationOutboxService, com.raxim.myscoutee.domain.groups.api.GroupDirectory groups) {
         this.groups=groups;
         this.activityEventsRepository = activityEventsRepository;

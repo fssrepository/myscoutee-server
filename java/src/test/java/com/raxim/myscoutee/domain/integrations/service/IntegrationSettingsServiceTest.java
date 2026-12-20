@@ -13,6 +13,7 @@ import org.mockito.ArgumentCaptor;
 import org.springframework.web.server.ResponseStatusException;
 
 import com.raxim.myscoutee.domain.integrations.dto.IntegrationDtos.*;
+import com.raxim.myscoutee.domain.integrations.dto.IntegrationClientDtos.*;
 import com.raxim.myscoutee.domain.accounts.repository.UsersRepository;
 
 @org.junit.jupiter.api.Tag("standard")

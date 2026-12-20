@@ -120,7 +120,7 @@ import com.raxim.myscoutee.common.dto.SharedDtos.EventSlotOccurrenceDto;
 import com.raxim.myscoutee.common.dto.SharedDtos.EventSlotTemplateDto;
 import com.raxim.myscoutee.common.dto.SharedDtos.ActivitySubEventResourceStateDto;
 import com.raxim.myscoutee.common.dto.SharedDtos.ActivitySubEventStageRuntimeStateDto;
-import com.raxim.myscoutee.common.dto.SharedDtos.LocationCoordinatesDto;
+import com.raxim.myscoutee.common.dto.LocationCoordinatesDto;
 import com.raxim.myscoutee.common.dto.SharedDtos.MingleConfigurationDto;
 import com.raxim.myscoutee.common.dto.SharedDtos.PolicyItemDto;
 import com.raxim.myscoutee.common.dto.SharedDtos.PricingActionDto;
@@ -139,7 +139,7 @@ import com.raxim.myscoutee.domain.events.repository.ActivitySubEventStageRuntime
 import com.raxim.myscoutee.domain.affinity.api.EdgeDirectory;
 import com.raxim.myscoutee.domain.accounts.api.DiscoveryProfiles;
 import com.raxim.myscoutee.domain.events.repository.EventWatchSubscriptionsRepository;
-import com.raxim.myscoutee.domain.access.api.AccessPermissions;
+import com.raxim.myscoutee.domain.access.api.ResourcePermissions;
 import com.raxim.myscoutee.domain.events.mapper.ActivityEventDetailMapper;
 import com.raxim.myscoutee.domain.events.mapper.ActivityEventMapper;
 import com.raxim.myscoutee.domain.events.mapper.ActivityEventSubEventsMapper;
@@ -236,7 +236,7 @@ public class ActivitiesEventsService implements com.raxim.myscoutee.domain.event
     private final EventConversations chatService;
     private final ActivitiesEventLeaderboardService activitiesEventLeaderboardService;
     private final EventSlotReadModelService eventSlotReadModelService;
-    private final AccessPermissions accessControlService;
+    private final ResourcePermissions accessControlService;
     private final ActivityCounters userActivityCountersService;
     private final EventWatchSubscriptionsRepository eventWatchSubscriptionsRepository;
     private final ActivityEventDetailMapper activityEventDetailMapper;
@@ -275,7 +275,7 @@ public class ActivitiesEventsService implements com.raxim.myscoutee.domain.event
             EventConversations chatService,
             ActivitiesEventLeaderboardService activitiesEventLeaderboardService,
             EventSlotReadModelService eventSlotReadModelService,
-            AccessPermissions accessControlService,
+            ResourcePermissions accessControlService,
             ActivityCounters userActivityCountersService,
             EventWatchSubscriptionsRepository eventWatchSubscriptionsRepository,
             ActivityEventDetailMapper activityEventDetailMapper,

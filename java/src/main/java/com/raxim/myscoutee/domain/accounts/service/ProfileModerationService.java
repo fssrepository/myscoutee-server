@@ -6,8 +6,8 @@ import org.springframework.util.StringUtils;
 @org.springframework.stereotype.Service
 public class ProfileModerationService implements ProfileModeration {
     private final UsersRepository users;
-    private final ProfileStatusWork statusWork;
-    public ProfileModerationService(UsersRepository users, ProfileStatusWork statusWork) {
+    private final ProfileStatusWork<Users> statusWork;
+    public ProfileModerationService(UsersRepository users, ProfileStatusWork<Users> statusWork) {
         this.users = users; this.statusWork = statusWork;
     }
     public boolean block(String userId) { return block(userId, null); }

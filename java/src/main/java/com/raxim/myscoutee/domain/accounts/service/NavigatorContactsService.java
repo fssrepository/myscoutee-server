@@ -42,7 +42,7 @@ import com.raxim.myscoutee.domain.accounts.dto.ExperienceDtos.ExperienceEntryDto
 import com.raxim.myscoutee.domain.accounts.repository.NavigatorContactsProfilesRepository;
 import com.raxim.myscoutee.domain.accounts.repository.UsersRepository;
 import com.raxim.myscoutee.domain.access.api.AccessPermissions;
-import com.raxim.myscoutee.domain.accounts.api.Friendships;
+import com.raxim.myscoutee.domain.accounts.api.FriendshipReads;
 
 @Service
 public class NavigatorContactsService {
@@ -65,7 +65,7 @@ public class NavigatorContactsService {
     private final UsersRepository usersRepository;
     private final AccessPermissions accessControlService;
     private final MongoTemplate mongo;
-    private final Friendships friendshipFacts;
+    private final FriendshipReads friendshipFacts;
     private final ContactPermissions chatAccess;
     private final ContactChatAccessWorkflow contactWorkflow;
 
@@ -75,7 +75,7 @@ public class NavigatorContactsService {
             UserExperienceProfilesService userExperienceProfilesService,
             UsersRepository usersRepository,
             AccessPermissions accessControlService,
-            Friendships friendshipFacts,
+            FriendshipReads friendshipFacts,
             ContactPermissions chatAccess,
             ContactChatAccessWorkflow contactWorkflow,
             MongoTemplate mongo) {

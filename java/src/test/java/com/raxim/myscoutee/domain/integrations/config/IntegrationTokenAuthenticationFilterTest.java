@@ -15,7 +15,7 @@ import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.security.core.context.SecurityContextHolder;
 
 import com.raxim.myscoutee.domain.integrations.service.IntegrationTokenService;
-import com.raxim.myscoutee.domain.integrations.service.IntegrationTokenService.AuthenticatedIntegrationClient;
+import com.raxim.myscoutee.domain.integrations.service.IntegrationTokens.AuthenticatedIntegrationClient;
 
 @org.junit.jupiter.api.Tag("standard")
 class IntegrationTokenAuthenticationFilterTest {

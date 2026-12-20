@@ -64,7 +64,7 @@ import com.raxim.myscoutee.domain.events.repository.ActivityEventsRepository;
 import com.raxim.myscoutee.domain.events.repository.ActivityMembersRepository;
 import com.raxim.myscoutee.domain.events.repository.ActivitySubEventResourcesRepository;
 import com.raxim.myscoutee.domain.accounts.api.ProfileSummaries;
-import com.raxim.myscoutee.domain.access.api.AccessPermissions;
+import com.raxim.myscoutee.domain.access.api.ResourcePermissions;
 import com.raxim.myscoutee.domain.events.mapper.ActivityMemberMapper;
 
 @Service
@@ -137,7 +137,7 @@ public class ActivitiesMembersService implements com.raxim.myscoutee.domain.even
     private final OperationalTelemetry adminTelemetryService;
     private final EventConversations chatService;
     private final EventSlotReadModelService eventSlotReadModelService;
-    private final AccessPermissions accessControlService;
+    private final ResourcePermissions accessControlService;
     private final ActivityCounters userActivityCountersService;
     private final ActivityTournamentGroupCounterService tournamentGroupCounterService;
     private final ActivityMemberMapper activityMemberMapper;
@@ -161,7 +161,7 @@ public class ActivitiesMembersService implements com.raxim.myscoutee.domain.even
             OperationalTelemetry adminTelemetryService,
             EventConversations chatService,
             EventSlotReadModelService eventSlotReadModelService,
-            AccessPermissions accessControlService,
+            ResourcePermissions accessControlService,
             ActivityCounters userActivityCountersService,
             ActivityTournamentGroupCounterService tournamentGroupCounterService,
             ActivityMemberMapper activityMemberMapper,

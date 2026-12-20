@@ -27,7 +27,7 @@ import com.raxim.myscoutee.domain.events.document.EventTicket;
 import com.raxim.myscoutee.domain.events.repository.ActivityEventsRepository;
 import com.raxim.myscoutee.domain.events.repository.ActivityMembersRepository;
 import com.raxim.myscoutee.domain.events.repository.EventTicketsRepository;
-import com.raxim.myscoutee.domain.access.api.AccessPermissions;
+import com.raxim.myscoutee.domain.access.api.ResourcePermissions;
 
 @Service
 public class EventTicketService {
@@ -43,14 +43,14 @@ public class EventTicketService {
     private final EventTicketsRepository eventTicketsRepository;
     private final ActivityEventsRepository activityEventsRepository;
     private final ActivityMembersRepository activityMembersRepository;
-    private final AccessPermissions accessControlService;
+    private final ResourcePermissions accessControlService;
     private final MongoTemplate mongoTemplate;
 
     public EventTicketService(
             EventTicketsRepository eventTicketsRepository,
             ActivityEventsRepository activityEventsRepository,
             ActivityMembersRepository activityMembersRepository,
-            AccessPermissions accessControlService,
+            ResourcePermissions accessControlService,
             MongoTemplate mongoTemplate) {
         this.eventTicketsRepository = eventTicketsRepository;
         this.activityEventsRepository = activityEventsRepository;

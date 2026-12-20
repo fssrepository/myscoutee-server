@@ -52,7 +52,7 @@ import com.raxim.myscoutee.domain.email.document.EmailOutboxItem;
 import com.raxim.myscoutee.domain.email.document.EmailTemplate;
 import com.raxim.myscoutee.domain.notifications.document.NotificationOutboxItem;
 import com.raxim.myscoutee.domain.accounts.document.Users;
-import com.raxim.myscoutee.common.dto.SharedDtos.LocationCoordinatesDto;
+import com.raxim.myscoutee.common.dto.LocationCoordinatesDto;
 import com.raxim.myscoutee.domain.accounts.service.DeletedAccountPurgeService;
 import com.raxim.myscoutee.domain.email.service.EmailOutboxStatus;
 import com.raxim.myscoutee.domain.email.service.PromotionalEmailDeliveryProcessor;

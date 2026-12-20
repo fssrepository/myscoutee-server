@@ -11,7 +11,7 @@ import com.raxim.myscoutee.domain.events.document.ActivityEvent;
 import com.raxim.myscoutee.domain.events.dto.EventsDtos.EventDetailDto;
 import com.raxim.myscoutee.common.dto.SharedDtos.EventSlotOccurrenceDto;
 import com.raxim.myscoutee.common.dto.SharedDtos.EventSlotTemplateDto;
-import com.raxim.myscoutee.common.dto.SharedDtos.LocationCoordinatesDto;
+import com.raxim.myscoutee.common.dto.LocationCoordinatesDto;
 import com.raxim.myscoutee.common.dto.SharedDtos.MingleConfigurationDto;
 import com.raxim.myscoutee.common.dto.SharedDtos.PolicyItemDto;
 import com.raxim.myscoutee.common.dto.SharedDtos.PricingConfigDto;

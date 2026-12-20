@@ -3,7 +3,7 @@ package com.raxim.myscoutee.microservices.transport.platform;
 import java.net.URI;
 import java.time.Duration;
 import java.util.List;
-import com.raxim.myscoutee.common.dto.SharedDtos.LocationCoordinatesDto;
+import com.raxim.myscoutee.common.dto.LocationCoordinatesDto;
 import com.raxim.myscoutee.domain.platform.api.CountryDirectory;
 import com.raxim.myscoutee.microservices.transport.common.RemoteReadTransport;
 import io.micrometer.core.instrument.MeterRegistry;

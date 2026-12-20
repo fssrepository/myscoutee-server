@@ -93,7 +93,7 @@ class NotificationDeliveryDecisionTest {
         @SuppressWarnings("unchecked") ObjectProvider<UserNotificationService> provider = mock(ObjectProvider.class);
         when(provider.getIfAvailable()).thenReturn(inbox);
         NotificationOutboxService producer = new NotificationOutboxService(outbox, null, null, null, provider);
-        producer.configureDelivery(config, new AccountNotificationService(users, mongo), sessions);
+        producer.configureDelivery(config, new AccountNotificationService<>(users, mongo), sessions);
         wireProducerScope(producer);
         when(outbox.save(any())).thenAnswer(call -> call.getArgument(0));
 
@@ -319,7 +319,7 @@ class NotificationDeliveryDecisionTest {
     private NotificationOutboxService producer() {
         when(outbox.save(any())).thenAnswer(call -> call.getArgument(0));
         NotificationOutboxService producer = new NotificationOutboxService(outbox);
-        producer.configureDelivery(config, new AccountNotificationService(users, mongo), sessions);
+        producer.configureDelivery(config, new AccountNotificationService<>(users, mongo), sessions);
         wireProducerScope(producer);
         return producer;
     }
@@ -473,7 +473,7 @@ class NotificationDeliveryDecisionTest {
         when(mongo.updateFirst(any(Query.class), any(Update.class), eq(NotificationOutboxItem.class)))
                 .thenReturn(UpdateResult.acknowledged(1, 1L, null));
         when(outbox.findById(item.getId())).thenReturn(Optional.of(item));
-        NotificationOutboxWorkerService worker = new NotificationOutboxWorkerService(config, outbox, new AccountNotificationService(users, mongo), sessions, mongo, null, null,
+        NotificationOutboxWorkerService worker = new NotificationOutboxWorkerService(config, outbox, new AccountNotificationService<>(users, mongo), sessions, mongo, null, null,
                 mock(AdminTelemetryService.class), gateway, 50, 500, 5, 300000L, 60000L, 0, 24, null);
         var registry = mock(NotificationRuleRegistryService.class);
         org.mockito.Mockito.doAnswer(call -> { com.raxim.myscoutee.domain.platform.api.JobGroupContext.run(null, call.getArgument(1, Runnable.class)); return null; }).when(registry).forEachGroup(anyString(), any(Runnable.class));

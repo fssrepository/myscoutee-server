@@ -59,7 +59,7 @@ import com.raxim.myscoutee.domain.payments.document.PaymentProvider;
 import com.raxim.myscoutee.domain.accounts.document.Users;
 import com.raxim.myscoutee.domain.events.dto.EventsDtos.EventCheckoutRequestDto;
 import com.raxim.myscoutee.domain.events.dto.EventsDtos.EventCheckoutSessionDto;
-import com.raxim.myscoutee.common.dto.SharedDtos.LocationCoordinatesDto;
+import com.raxim.myscoutee.common.dto.LocationCoordinatesDto;
 
 import de.flapdoodle.embed.mongo.commands.ServerAddress;
 import de.flapdoodle.embed.mongo.distribution.Version;

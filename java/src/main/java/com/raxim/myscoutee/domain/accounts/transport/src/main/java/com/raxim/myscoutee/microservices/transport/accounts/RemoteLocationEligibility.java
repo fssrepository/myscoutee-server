@@ -3,7 +3,7 @@ package com.raxim.myscoutee.microservices.transport.accounts;
 import java.net.URI;
 import java.time.Duration;
 import com.raxim.myscoutee.domain.accounts.api.LocationEligibility;
-import com.raxim.myscoutee.domain.accounts.dto.AuthDtos.UserLocationEligibilityResponseDto;
+import com.raxim.myscoutee.domain.accounts.dto.UserLocationEligibilityResponseDto;
 import com.raxim.myscoutee.microservices.transport.common.RemoteReadTransport;
 import io.micrometer.core.instrument.MeterRegistry;
 import tools.jackson.core.type.TypeReference;

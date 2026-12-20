@@ -1,6 +1,7 @@
 package com.raxim.myscoutee.domain.chat.service;
 
 import static com.raxim.myscoutee.domain.chat.service.ChatRecordContext.*;
+import static com.raxim.myscoutee.domain.chat.service.ChatRecordValues.*;
 import java.util.*;
 import org.springframework.util.StringUtils;
 import com.raxim.myscoutee.domain.assets.api.AssetCatalog;

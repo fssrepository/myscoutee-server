@@ -105,7 +105,7 @@ class RatingProfilesHttpTest {
                 if(ids.contains("fail"))throw new IllegalStateException("private owner failure");
                 return ids.stream().filter(id->!"absent".equals(id)).map(id->id==null?null:
                         new com.raxim.myscoutee.domain.accounts.dto.RatingProfileDto(id,id,MongoSessionModeContext.currentMode().name(),
-                            "hidden".equals(id)?null:new com.raxim.myscoutee.common.dto.SharedDtos.LocationCoordinatesDto(47.5d,19d),!"hidden".equals(id))).toList();
+                            "hidden".equals(id)?null:new com.raxim.myscoutee.common.dto.LocationCoordinatesDto(47.5d,19d),!"hidden".equals(id))).toList();
             });return owner;
         }
     }

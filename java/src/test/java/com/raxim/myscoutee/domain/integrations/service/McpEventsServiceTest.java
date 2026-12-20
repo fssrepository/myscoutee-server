@@ -22,7 +22,7 @@ import org.springframework.data.mongodb.core.MongoTemplate;
 
 import com.raxim.myscoutee.domain.integrations.dto.McpEventDtos.*;
 
-import com.raxim.myscoutee.domain.integrations.service.IntegrationTokenService.AuthenticatedIntegrationClient;
+import com.raxim.myscoutee.domain.integrations.service.IntegrationTokens.AuthenticatedIntegrationClient;
 import com.raxim.myscoutee.domain.platform.service.DeploymentConfigurationCrypto;
 import tools.jackson.databind.json.JsonMapper;
 

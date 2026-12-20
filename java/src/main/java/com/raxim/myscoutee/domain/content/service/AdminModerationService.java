@@ -31,7 +31,7 @@ import com.raxim.myscoutee.domain.administration.dto.AdminDtos.AdminReportDto;
 import com.raxim.myscoutee.domain.administration.dto.AdminDtos.AdminReportedUserDto;
 import com.raxim.myscoutee.domain.administration.dto.AdminDtos.AdminReviewCountsDto;
 import com.raxim.myscoutee.domain.administration.dto.AdminDtos.AdminReviewResolveRequestDto;
-import com.raxim.myscoutee.domain.administration.dto.AdminDtos.AdminUserDto;
+import com.raxim.myscoutee.domain.administration.dto.AdminUserDto;
 import com.raxim.myscoutee.domain.chat.api.ChatReview;
 import com.raxim.myscoutee.domain.chat.api.ChatDirectory;
 import com.raxim.myscoutee.domain.content.repository.UserFeedbackSubmissionsRepository;

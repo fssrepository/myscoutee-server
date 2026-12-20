@@ -7,11 +7,10 @@ import org.springframework.context.MessageSource;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
 import org.springframework.web.server.ResponseStatusException;
-import com.raxim.myscoutee.common.dto.SharedDtos.LocationCoordinatesDto;
+import com.raxim.myscoutee.common.dto.LocationCoordinatesDto;
 import com.raxim.myscoutee.domain.accounts.api.LocationEligibility;
 import com.raxim.myscoutee.domain.accounts.api.ProfileReadState;
 import com.raxim.myscoutee.domain.accounts.document.Users;
-import com.raxim.myscoutee.domain.accounts.dto.AuthDtos.UserLocationEligibilityResponseDto;
 import com.raxim.myscoutee.domain.accounts.repository.UsersRepository;
 import com.raxim.myscoutee.domain.access.api.AccessPermissions;
 import com.raxim.myscoutee.domain.access.api.RegionSecurity;
@@ -19,25 +18,21 @@ import com.raxim.myscoutee.domain.platform.api.CountryDirectory;
 
 /** Account location writes and login-region policy, independent of profile discovery. */
 @Service
-public class AccountLocationService implements LocationEligibility {
+public class AccountLocationService extends AccountRegion<Users> implements LocationEligibility {
     private static final String DEFAULT_SEED_PARTITION_KEY = "country:hu";
     private static final String SEED_USER_IMAGE_HOST = "randomuser.me/";
-    private final AccountMessages messages;
-
     private final UsersRepository usersRepository;
-    private final SelectedProfileService selectedProfile;
+    private final SelectedProfileService<Users> selectedProfile;
     private final AccessPermissions accessControlService;
-    private final CountryDirectory countryPartitionService;
-    private final RegionSecurity regionSecurityProperties;
     private final ProfileReadState readState;
 
-    public AccountLocationService(UsersRepository usersRepository, SelectedProfileService selectedProfile,
+    public AccountLocationService(UsersRepository usersRepository, SelectedProfileService<Users> selectedProfile,
             AccessPermissions accessControlService, CountryDirectory countryPartitionService,
             RegionSecurity regionSecurityProperties, @Lazy ProfileReadState readState, MessageSource messageSource) {
-        this.messages = new AccountMessages(messageSource);
+        super(countryPartitionService, regionSecurityProperties, messageSource);
         this.usersRepository = usersRepository; this.selectedProfile = selectedProfile;
-        this.accessControlService = accessControlService; this.countryPartitionService = countryPartitionService;
-        this.regionSecurityProperties = regionSecurityProperties; this.readState = readState;
+        this.accessControlService = accessControlService;
+        this.readState = readState;
     }
 
     // The profile-load caller retains its demo-selector eviction after producing the response.
@@ -79,37 +74,6 @@ public class AccountLocationService implements LocationEligibility {
         readState.evictUserReadCaches(user.getUserId());
     }
 
-    String validatedLocationPartition(Users current, LocationCoordinatesDto coordinates) {
-        String resolved = countryPartitionService.resolvePartitionKey(coordinates, current == null ? null : current.getPartitionKey());
-        String stored = current == null ? null : current.getPartitionKey();
-        boolean retainsStored = StringUtils.hasText(stored)
-                && sameLocation(coordinates, current.getLocationCoordinates());
-        if (regionSecurityProperties.isEnabled() && coordinates != null
-                && !StringUtils.hasText(resolved) && !retainsStored) {
-            throw new ResponseStatusException(HttpStatus.FORBIDDEN, messages.regionUnavailable());
-        }
-        return resolveStoredPartitionKey(resolved, stored, current);
-    }
-
-    public UserLocationEligibilityResponseDto queryLocationEligibility(Double latitude, Double longitude) {
-        if (!regionSecurityProperties.isEnabled()) {
-            return new UserLocationEligibilityResponseDto(true, null, null, false, false);
-        }
-
-        if (latitude == null || longitude == null || !Double.isFinite(latitude) || !Double.isFinite(longitude)) {
-            return new UserLocationEligibilityResponseDto(false, null, null, true, true);
-        }
-
-        LocationCoordinatesDto coordinates = new LocationCoordinatesDto(latitude, longitude);
-        String partitionKey = countryPartitionService.resolvePartitionKey(coordinates);
-        return new UserLocationEligibilityResponseDto(
-                StringUtils.hasText(partitionKey),
-                partitionKey,
-                StringUtils.hasText(partitionKey) ? null : messages.regionUnavailable(),
-                true,
-                false);
-    }
-
     java.util.Map<LocationCoordinatesDto, Boolean> demoLocationRequirements(java.util.List<LocationCoordinatesDto> coordinates) {
         var points = coordinates.stream().filter(point -> point != null
                 && point.latitude() != null && point.longitude() != null
@@ -141,29 +105,11 @@ public class AccountLocationService implements LocationEligibility {
         return resolveStoredPartitionKey(resolvedPartitionKey, currentPartitionKey, partitionOwner);
     }
 
-    String resolveStoredPartitionKey(
-            String resolvedPartitionKey,
-            String currentPartitionKey,
-            Users partitionOwner) {
-        if (StringUtils.hasText(resolvedPartitionKey)) {
-            return resolvedPartitionKey;
-        }
-
-        String normalizedCurrentPartitionKey = safeText(currentPartitionKey);
-        if (StringUtils.hasText(normalizedCurrentPartitionKey)) {
-            return normalizedCurrentPartitionKey;
-        }
-
+    @Override
+    String resolveStoredPartitionKey(String resolvedPartitionKey, String currentPartitionKey, Users partitionOwner) {
+        String resolved = super.resolveStoredPartitionKey(resolvedPartitionKey, currentPartitionKey, partitionOwner);
+        if (resolved != null) return resolved;
         return isSeedLikeHungaryUser(partitionOwner) ? DEFAULT_SEED_PARTITION_KEY : null;
-    }
-
-    private boolean sameLocation(
-            LocationCoordinatesDto requested,
-            Users.LocationCoordinatesRecord stored) {
-        return requested != null
-                && stored != null
-                && Objects.equals(requested.latitude(), stored.latitude())
-                && Objects.equals(requested.longitude(), stored.longitude());
     }
 
     private boolean isSeedLikeHungaryUser(Users user) {

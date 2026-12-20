@@ -10,7 +10,7 @@ import com.raxim.myscoutee.domain.accounts.dto.AuthDtos.UserEventCountersDto;
 import com.raxim.myscoutee.common.dto.SharedDtos.EventSlotOccurrenceDto;
 import com.raxim.myscoutee.common.dto.SharedDtos.EventSlotTemplateDto;
 import com.raxim.myscoutee.common.dto.SharedDtos.ActivityMemberEntryDto;
-import com.raxim.myscoutee.common.dto.SharedDtos.LocationCoordinatesDto;
+import com.raxim.myscoutee.common.dto.LocationCoordinatesDto;
 import com.raxim.myscoutee.common.dto.SharedDtos.MingleConfigurationDto;
 import com.raxim.myscoutee.common.dto.SharedDtos.PolicyItemDto;
 import com.raxim.myscoutee.common.dto.SharedDtos.PricingConfigDto;

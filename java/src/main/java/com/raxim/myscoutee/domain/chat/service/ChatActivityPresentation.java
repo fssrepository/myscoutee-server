@@ -1,6 +1,7 @@
 package com.raxim.myscoutee.domain.chat.service;
 
 import static com.raxim.myscoutee.domain.chat.service.ChatRecordContext.*;
+import static com.raxim.myscoutee.domain.chat.service.ChatRecordValues.*;
 import static com.raxim.myscoutee.domain.chat.service.ChatActivityContext.*;
 import java.util.*;
 import org.springframework.stereotype.Service;
@@ -137,7 +138,7 @@ public class ChatActivityPresentation implements ChatPagePresentation {
         String viewerUserId = normalizeId(chat == null ? null : chat.getOwnerUserId());
         boolean canManage = viewerUserId.equals(normalizeId(event.getCreatorUserId()))
                 || (event.getAdmins() != null && event.getAdmins().stream()
-                        .map(ChatRecordContext::normalizeId)
+                        .map(ChatRecordValues::normalizeId)
                         .anyMatch(viewerUserId::equals));
         return new ChatNavigationContextDto(
                 parts.eventId(),
@@ -218,7 +219,7 @@ public class ChatActivityPresentation implements ChatPagePresentation {
                 .filter(record -> MEMBER_STATUS_ACCEPTED.equals(
                         safeText(record == null ? null : record.getStatus()).toLowerCase(Locale.ROOT)))
                 .map(Member::getUserId)
-                .map(ChatRecordContext::normalizeId)
+                .map(ChatRecordValues::normalizeId)
                 .filter(StringUtils::hasText)
                 .collect(java.util.stream.Collectors.toCollection(LinkedHashSet::new));
         Map<String, ProfileSummary> activityMemberUsersById = new LinkedHashMap<>();
@@ -258,7 +259,7 @@ public class ChatActivityPresentation implements ChatPagePresentation {
                                 .filter(record -> MEMBER_STATUS_ACCEPTED.equals(
                                         safeText(record == null ? null : record.getStatus()).toLowerCase(Locale.ROOT)))
                                 .map(Member::getUserId)
-                                .map(ChatRecordContext::normalizeId)
+                                .map(ChatRecordValues::normalizeId)
                                 .filter(StringUtils::hasText)
                                 .distinct()
                                 .toList()
@@ -385,7 +386,7 @@ public class ChatActivityPresentation implements ChatPagePresentation {
                     record.getAssetAssignmentIds().values().stream()
                             .filter(Objects::nonNull)
                             .flatMap(Collection::stream)
-                            .map(ChatRecordContext::normalizeId)
+                            .map(ChatRecordValues::normalizeId)
                             .filter(StringUtils::hasText)
                             .forEach(assetIds::add);
                 }

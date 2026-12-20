@@ -7,7 +7,7 @@ import com.raxim.myscoutee.domain.integrations.repository.AdminClientRepository;
 import com.fasterxml.jackson.annotation.JsonInclude;
 
 @Service
-public class AdminClientService {
+public class AdminClientService implements AdminOverview<AdminClientService.Overview> {
     public record Statistics(boolean ready, String generatedAtIso, long activeProfiles, Map<String, Long> genders,
             long registrations7Days, long registrations30Days) {}
     public record Attention(long unreadMessages, String unreadVersion,

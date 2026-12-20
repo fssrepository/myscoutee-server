@@ -23,7 +23,8 @@ class DomainRepositoryOwnershipTest {
             }
             String className = relative.substring(0, relative.length() - ".class".length()).replace('/', '.');
             Class<?> repository = Class.forName(className, false, getClass().getClassLoader());
-            if (!MongoRepository.class.isAssignableFrom(repository)) {
+            if (!MongoRepository.class.isAssignableFrom(repository)
+                    || repository.isAnnotationPresent(org.springframework.data.repository.NoRepositoryBean.class)) {
                 continue;
             }
             Class<?> document = ResolvableType.forClass(repository).as(MongoRepository.class).getGeneric(0).resolve();

@@ -2,7 +2,7 @@ package com.raxim.myscoutee.domain.content.dto;
 
 import java.util.List;
 
-import com.raxim.myscoutee.domain.accounts.dto.AuthDtos.UserLocationEligibilityResponseDto;
+import com.raxim.myscoutee.domain.accounts.dto.UserLocationEligibilityResponseDto;
 import com.raxim.myscoutee.domain.help.dto.HelpCenterDtos.HelpCenterStateDto;
 import com.raxim.myscoutee.domain.content.dto.IdeaPostDtos.IdeaPostDto;
 

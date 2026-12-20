@@ -20,7 +20,7 @@ import static org.mockito.Mockito.*;
 @org.junit.jupiter.api.Tag("standard")
 class SelectedProfileServiceTest {
     private final UsersRepository users = mock(UsersRepository.class);
-    private final SelectedProfileService service = new SelectedProfileService(users);
+    private final SelectedProfileService<Users> service = new SelectedProfileService<>(users);
 
     @AfterEach void clearContext() { SecurityContextHolder.clearContext(); }
 

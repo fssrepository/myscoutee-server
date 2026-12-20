@@ -18,7 +18,7 @@ import org.springframework.data.mongodb.core.mapping.Field;
 
 import com.raxim.myscoutee.common.dto.SharedDtos.EventSlotTemplateDto;
 import com.raxim.myscoutee.common.dto.SharedDtos.EventSlotOccurrenceDto;
-import com.raxim.myscoutee.common.dto.SharedDtos.LocationCoordinatesDto;
+import com.raxim.myscoutee.common.dto.LocationCoordinatesDto;
 import com.raxim.myscoutee.common.dto.SharedDtos.MingleConfigurationDto;
 import com.raxim.myscoutee.common.dto.SharedDtos.PolicyItemDto;
 import com.raxim.myscoutee.common.dto.SharedDtos.PricingConfigDto;

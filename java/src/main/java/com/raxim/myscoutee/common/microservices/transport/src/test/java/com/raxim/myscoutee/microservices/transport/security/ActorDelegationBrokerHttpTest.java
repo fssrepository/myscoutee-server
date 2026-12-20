@@ -294,11 +294,11 @@ class ActorDelegationBrokerHttpTest {
         }
         @Bean com.raxim.myscoutee.domain.administration.api.AdministrativeActors administrativeActors() {
             return new com.raxim.myscoutee.domain.administration.api.AdministrativeActors() {
-                public com.raxim.myscoutee.domain.administration.dto.AdminDtos.AdminUserDto resolveAdminActor(String requested) {
+                public com.raxim.myscoutee.domain.administration.dto.AdminUserDto resolveAdminActor(String requested) {
                     var actor = assertInstanceOf(AuthenticatedActor.class, SecurityContextHolder.getContext().getAuthentication().getPrincipal());
                     assertEquals("actor@example.invalid", actor.getEmail());
                     assertEquals(List.of(new SimpleGrantedAuthority("A")), actor.getAuthorities());
-                    return new com.raxim.myscoutee.domain.administration.dto.AdminDtos.AdminUserDto(
+                    return new com.raxim.myscoutee.domain.administration.dto.AdminUserDto(
                             "workspace-admin", "Administrator", "A", actor.getEmail(), "", "", List.of());
                 }
                 public String baseGroupId(String requested) {

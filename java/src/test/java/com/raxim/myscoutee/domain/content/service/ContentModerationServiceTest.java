@@ -9,7 +9,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.data.mongodb.core.MongoTemplate;
 import org.springframework.web.server.ResponseStatusException;
 import com.raxim.myscoutee.domain.content.dto.ContentModerationDtos.*;
-import com.raxim.myscoutee.domain.administration.dto.AdminDtos.AdminUserDto;
+import com.raxim.myscoutee.domain.administration.dto.AdminUserDto;
 import com.raxim.myscoutee.domain.content.repository.ContentModerationRepository;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;

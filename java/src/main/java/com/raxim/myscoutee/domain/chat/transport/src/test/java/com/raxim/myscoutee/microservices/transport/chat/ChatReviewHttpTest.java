@@ -31,7 +31,6 @@ import com.raxim.myscoutee.domain.chat.repository.ChatsRepository;
 import com.raxim.myscoutee.domain.chat.repository.ChatMessagesRepository;
 import com.raxim.myscoutee.domain.chat.document.Chat;
 import com.raxim.myscoutee.domain.chat.document.ChatMessage;
-import org.springframework.data.domain.Pageable;
 class ChatReviewHttpTest {
     static final String TOKEN = "test-only-chat-review-token-00000000000000000";
     static ConfigurableApplicationContext server;
@@ -64,14 +63,16 @@ class ChatReviewHttpTest {
         if (server != null) server.close();
         if (meters != null) meters.close();
     }
-    @Test void canonicalReviewAndEvidencePreserveContentOrderAndDatabaseMode() throws Exception {
+    @Test void canonicalReviewAndEvidencePreserveReportedMessageAndDatabaseMode() throws Exception {
         var local=server.getBean(ChatReviewService.class);
         for(var mode:List.of(MongoSessionMode.REAL,MongoSessionMode.DEMO,MongoSessionMode.REAL)) {
             MongoSessionModeContext.set(mode);
             assertEquals(local.reported("chat&é/?","message","reporter","target"),remote.reported("chat&é/?","message","reporter","target"));
             assertEquals(local.reportEvidence("reporter","target","chat&é/?","message"),remote.reportEvidence("reporter","target","chat&é/?","message"));
             var review=remote.reported("chat&é/?","message","reporter","target");
-            assertEquals(mode.name(),review.title());assertEquals(List.of("older","newer"),review.messages().stream().map(m->m.id()).toList());
+            assertEquals(mode.name(),review.title());
+            assertEquals(List.of("message"),review.messages().stream().map(m->m.id()).toList());
+            assertEquals("message é & content",review.messages().getFirst().text());
             assertNull(review.messages().getFirst().senderGender());
             for(var path:ChatReviewProtocol.paths()) {
                 var response=request(path,"?chatId=chat&messageId=message&reporterId=reporter&targetId=target",TOKEN,mode.name(),"GET");
@@ -142,10 +143,7 @@ class ChatReviewHttpTest {
             var messages=mock(ChatMessagesRepository.class);
             when(messages.findByChatIdAndMessageId(anyString(),anyString())).thenAnswer(c->
                 "missing".equals(c.getArgument(1))?Optional.empty():Optional.of(message(c.getArgument(1),"wrong-author".equals(c.getArgument(1))?"another":"target")));
-            when(messages.findByChatIdOrderBySentAtIsoDesc(anyString(),any(Pageable.class))).thenAnswer(c->{
-                Pageable page=c.getArgument(1);assertEquals(0,page.getPageNumber());assertEquals(50,page.getPageSize());
-                return List.of(message("newer","target"),message("older","target"));
-            });return messages;
+            return messages;
         }
         @Bean ChatReviewService review(ChatsRepository chats,ChatMessagesRepository messages) {return new ChatReviewService(chats,messages);}
     }

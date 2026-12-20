@@ -2,7 +2,7 @@ package com.raxim.myscoutee.domain.affinity.service;
 
 import com.raxim.myscoutee.domain.platform.api.JobGroupContext;
 import com.raxim.myscoutee.domain.platform.api.JobAudience;
-import com.raxim.myscoutee.domain.platform.api.SchedulingPolicy;
+import com.raxim.myscoutee.domain.platform.api.JobSchedulingPolicy;
 
 import java.time.Duration;
 import java.time.Instant;
@@ -75,7 +75,7 @@ public class AffinityRecomputeTaskService implements com.raxim.myscoutee.domain.
     private final AffinityRecomputeTasksRepository tasksRepository;
     private final AffinityRecomputeProperties properties;
     private final MongoTemplate mongoTemplate;
-    private final SchedulingPolicy platformParametersService;
+    private final JobSchedulingPolicy platformParametersService;
     private org.springframework.beans.factory.ObjectProvider<NotificationJobs> notificationRuleRegistryServiceProvider;
 
     @Autowired
@@ -83,7 +83,7 @@ public class AffinityRecomputeTaskService implements com.raxim.myscoutee.domain.
             AffinityRecomputeTasksRepository tasksRepository,
             AffinityRecomputeProperties properties,
             MongoTemplate mongoTemplate,
-            SchedulingPolicy platformParametersService) {
+            JobSchedulingPolicy platformParametersService) {
         this.tasksRepository = tasksRepository;
         this.properties = properties;
         this.mongoTemplate = mongoTemplate;

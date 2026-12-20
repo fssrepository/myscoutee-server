@@ -13,7 +13,7 @@ import org.springframework.data.mongodb.core.index.IndexOperations;
 import org.springframework.data.mongodb.core.query.Query;
 
 import com.raxim.myscoutee.domain.platform.document.CountryPartition;
-import com.raxim.myscoutee.common.dto.SharedDtos.LocationCoordinatesDto;
+import com.raxim.myscoutee.common.dto.LocationCoordinatesDto;
 import com.raxim.myscoutee.domain.platform.repository.CountryPartitionsRepository;
 import tools.jackson.databind.ObjectMapper;
 

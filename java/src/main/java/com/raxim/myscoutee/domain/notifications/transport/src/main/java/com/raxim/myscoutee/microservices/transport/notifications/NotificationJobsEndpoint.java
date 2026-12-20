@@ -13,6 +13,8 @@ import tools.jackson.databind.*;
 @RestController
 public final class NotificationJobsEndpoint {
     private final NotificationJobs owner;
+    private static final ReadQueryBodies.OwnerRequests REQUESTS = new ReadQueryBodies.OwnerRequests(
+            NotificationJobsProtocol.MAX_REQUEST_BYTES, false, "JOB_STATE_OUTCOME_UNKNOWN", NotificationJobsProtocol.Error::new);
     private final ObjectMapper mapper;
     public NotificationJobsEndpoint(NotificationJobs owner, ObjectMapper mapper) { this.owner = owner; this.mapper = mapper; }
     @PostMapping(value = NotificationJobsProtocol.GROUPS, produces = "application/json")
@@ -77,15 +79,12 @@ public final class NotificationJobsEndpoint {
                     owner.recordRetryOutcome(q.outcome()); return new NotificationJobsProtocol.Receipt(true);
                 });
     }
+
     private <T> ResponseEntity<?> call(HttpServletRequest request, Class<T> type, Predicate<T> valid,
             Function<T, NotificationJobsProtocol.Scope> scope, Function<T, Object> action) throws java.io.IOException {
-        try {
-            byte[] bytes = ReadQueryBodies.readBytes(request, NotificationJobsProtocol.MAX_REQUEST_BYTES);
-            T query = ReadQueryBodies.decode(bytes, mapper, type, valid, false);
+        return REQUESTS.read(request, mapper, type, valid, query -> {
             var selected = scope.apply(query);
-            return response(200, JobGroupContext.call(selected.active(), selected.groupId(), () -> action.apply(query)));
-        } catch (ReadQueryBodies.RejectedQuery invalid) { return response(invalid.status(), new NotificationJobsProtocol.Error(invalid.code())); }
-        catch (RuntimeException unavailable) { return response(503, new NotificationJobsProtocol.Error("JOB_STATE_OUTCOME_UNKNOWN")); }
+            return JobGroupContext.call(selected.active(), selected.groupId(), () -> action.apply(query));
+        });
     }
-    private ResponseEntity<?> response(int status, Object value) { return ResponseEntity.status(status).cacheControl(CacheControl.noStore()).body(value); }
 }

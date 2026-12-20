@@ -28,7 +28,7 @@ import com.raxim.myscoutee.domain.platform.service.AppSettingsService;
 class FirebaseServiceTest {
     @Test
     void linkedGoogleAndFacebookCredentialsKeepTheExistingProfile() {
-        UsersRepository repository = mock(UsersRepository.class);
+        UsersRepository repository = mock(UsersRepository.class, org.mockito.Mockito.CALLS_REAL_METHODS);
         AppSettingsService settings = mock(AppSettingsService.class);
         Users existing = new Users();
         existing.setId("existing-profile");
@@ -40,7 +40,7 @@ class FirebaseServiceTest {
         when(repository.findFirstByFirebaseUid("linked-firebase-uid")).thenReturn(Optional.of(existing));
         when(repository.findFirstByGoogleId("google-subject")).thenReturn(Optional.of(existing));
         when(repository.save(any(Users.class))).thenAnswer(invocation -> invocation.getArgument(0));
-        FirebaseService service = new FirebaseService(new ConfigProperties(), repository, settings);
+        FirebaseService<Users> service = new FirebaseService<>(new ConfigProperties(), repository, settings);
         FirebaseCredential google = mock(FirebaseCredential.class);
         when(google.getEmail()).thenReturn("Person@Example.Test");
         when(google.getUid()).thenReturn("linked-firebase-uid");
@@ -65,7 +65,7 @@ class FirebaseServiceTest {
 
     @Test
     void refusesConflictingEmailAndProviderProfilesInsteadOfMergingThem() {
-        UsersRepository repository = mock(UsersRepository.class);
+        UsersRepository repository = mock(UsersRepository.class, org.mockito.Mockito.CALLS_REAL_METHODS);
         Users emailProfile = new Users();
         emailProfile.setId("email-profile");
         Users providerProfile = new Users();
@@ -76,7 +76,7 @@ class FirebaseServiceTest {
         when(credential.isEmailVerified()).thenReturn(true);
         when(repository.findFirstByEmail("person@example.test")).thenReturn(Optional.of(emailProfile));
         when(repository.findFirstByGoogleId("google-subject")).thenReturn(Optional.of(providerProfile));
-        FirebaseService service = new FirebaseService(new ConfigProperties(), repository, mock(AppSettingsService.class));
+        FirebaseService<Users> service = new FirebaseService<>(new ConfigProperties(), repository, mock(AppSettingsService.class));
 
         assertThatThrownBy(() -> service.loadUserByCredential(credential, null, "/auth/me"))
                 .isInstanceOf(com.raxim.myscoutee.domain.accounts.security.firebase.exception.FirebaseTokenInvalidException.class);
@@ -86,7 +86,7 @@ class FirebaseServiceTest {
     @Test
     void createsOnboardingUserForNewNormalFirebaseLogin() {
         ConfigProperties configProperties = mock(ConfigProperties.class);
-        UsersRepository usersRepository = mock(UsersRepository.class);
+        UsersRepository usersRepository = mock(UsersRepository.class, org.mockito.Mockito.CALLS_REAL_METHODS);
         AppSettingsService appSettingsService = mock(AppSettingsService.class);
         FirebaseCredential credential = mock(FirebaseCredential.class);
 
@@ -101,7 +101,7 @@ class FirebaseServiceTest {
         when(usersRepository.findById(expectedUserId)).thenReturn(Optional.empty());
         when(usersRepository.save(any(Users.class))).thenAnswer(invocation -> invocation.getArgument(0));
 
-        FirebaseService service = new FirebaseService(configProperties, usersRepository, appSettingsService);
+        FirebaseService<Users> service = new FirebaseService<>(configProperties, usersRepository, appSettingsService);
 
         UserDetails userDetails = service.loadUserByCredential(credential, null, "/auth/me");
 
@@ -113,8 +113,8 @@ class FirebaseServiceTest {
         assertThat(principal.getAuthorities()).extracting(Object::toString).containsExactly("U");
 
         verify(usersRepository).save(any(Users.class));
-        Users created = principal.getUser();
-        assertThat(created).isNotNull();
+        var created = principal.getUser();
+        assertThat(created).isExactlyInstanceOf(Users.class);
         assertThat(created.getId()).isEqualTo(expectedUserId);
         assertThat(created.getEmail()).isEqualTo(email);
         assertThat(created.getProfileStatus()).isEqualTo("onboarding");
@@ -138,7 +138,7 @@ class FirebaseServiceTest {
     @Test
     void doesNotCreateOnboardingUserForAdminLogin() {
         ConfigProperties configProperties = mock(ConfigProperties.class);
-        UsersRepository usersRepository = mock(UsersRepository.class);
+        UsersRepository usersRepository = mock(UsersRepository.class, org.mockito.Mockito.CALLS_REAL_METHODS);
         AppSettingsService appSettingsService = mock(AppSettingsService.class);
         FirebaseCredential credential = mock(FirebaseCredential.class);
 
@@ -150,7 +150,7 @@ class FirebaseServiceTest {
         when(usersRepository.findByUserId(expectedUserId)).thenReturn(Optional.empty());
         when(usersRepository.findById(expectedUserId)).thenReturn(Optional.empty());
 
-        FirebaseService service = new FirebaseService(configProperties, usersRepository, appSettingsService);
+        FirebaseService<Users> service = new FirebaseService<>(configProperties, usersRepository, appSettingsService);
 
         UserDetails userDetails = service.loadUserByCredential(credential, null, "/admin");
 
@@ -165,7 +165,7 @@ class FirebaseServiceTest {
     @Test
     void adminAuthorityComesOnlyFromDeploymentAppSettings() {
         ConfigProperties configProperties = new ConfigProperties();
-        UsersRepository usersRepository = mock(UsersRepository.class);
+        UsersRepository usersRepository = mock(UsersRepository.class, org.mockito.Mockito.CALLS_REAL_METHODS);
         AppSettingsService appSettingsService = mock(AppSettingsService.class);
         FirebaseCredential credential = mock(FirebaseCredential.class);
         String email = "former-runtime-admin@example.com";
@@ -181,7 +181,7 @@ class FirebaseServiceTest {
         when(usersRepository.save(any(Users.class)))
                 .thenAnswer(invocation -> invocation.getArgument(0));
 
-        FirebasePrincipal principal = (FirebasePrincipal) new FirebaseService(
+        FirebasePrincipal principal = (FirebasePrincipal) new FirebaseService<>(
                 configProperties,
                 usersRepository,
                 appSettingsService)
@@ -201,7 +201,7 @@ class FirebaseServiceTest {
     void devLookupKeepsStoredUniqueEmailAndMemberAuthorityForOrdinaryStoredUser() {
         ConfigProperties configProperties = new ConfigProperties();
         configProperties.setMemberUser("member@myscoutee.local");
-        UsersRepository usersRepository = mock(UsersRepository.class);
+        UsersRepository usersRepository = mock(UsersRepository.class, org.mockito.Mockito.CALLS_REAL_METHODS);
         AppSettingsService appSettingsService = mock(AppSettingsService.class);
         Users ordinary = new Users();
         ordinary.setUserId("ordinary");
@@ -209,7 +209,7 @@ class FirebaseServiceTest {
         ordinary.setHostTier("Operator");
         when(usersRepository.findByUserId("ordinary")).thenReturn(Optional.of(ordinary));
 
-        FirebasePrincipal principal = (FirebasePrincipal) new FirebaseService(
+        FirebasePrincipal principal = (FirebasePrincipal) new FirebaseService<>(
                 configProperties,
                 usersRepository,
                 appSettingsService)
@@ -224,13 +224,13 @@ class FirebaseServiceTest {
     void devLookupCreatesStableUniqueEmailForFreshDemoProfile() {
         ConfigProperties configProperties = new ConfigProperties();
         configProperties.setMemberUser("member1@myscoutee.local");
-        UsersRepository usersRepository = mock(UsersRepository.class);
+        UsersRepository usersRepository = mock(UsersRepository.class, org.mockito.Mockito.CALLS_REAL_METHODS);
         AppSettingsService appSettingsService = mock(AppSettingsService.class);
         String userId = "demo-profile-11111111-2222-3333-4444-555555555555";
         when(usersRepository.findByUserId(userId)).thenReturn(Optional.empty());
         when(usersRepository.findById(userId)).thenReturn(Optional.empty());
 
-        FirebaseService service = new FirebaseService(
+        FirebaseService<Users> service = new FirebaseService<>(
                 configProperties,
                 usersRepository,
                 appSettingsService);
@@ -249,7 +249,7 @@ class FirebaseServiceTest {
     @Test
     void usesFirebaseUidWhenProviderDoesNotReturnEmail() {
         ConfigProperties configProperties = mock(ConfigProperties.class);
-        UsersRepository usersRepository = mock(UsersRepository.class);
+        UsersRepository usersRepository = mock(UsersRepository.class, org.mockito.Mockito.CALLS_REAL_METHODS);
         AppSettingsService appSettingsService = mock(AppSettingsService.class);
         FirebaseCredential credential = mock(FirebaseCredential.class);
 
@@ -265,7 +265,7 @@ class FirebaseServiceTest {
         when(usersRepository.findById(expectedUserId)).thenReturn(Optional.empty());
         when(usersRepository.save(any(Users.class))).thenAnswer(invocation -> invocation.getArgument(0));
 
-        FirebaseService service = new FirebaseService(configProperties, usersRepository, appSettingsService);
+        FirebaseService<Users> service = new FirebaseService<>(configProperties, usersRepository, appSettingsService);
 
         UserDetails userDetails = service.loadUserByCredential(credential, null, "/auth/me");
 
@@ -282,7 +282,7 @@ class FirebaseServiceTest {
     void configuredOperatorGetsAdditiveAuthorityAndAnOperatorRecord() {
         ConfigProperties configProperties = new ConfigProperties();
         configProperties.setOperatorUser("operator@example.com");
-        UsersRepository usersRepository = mock(UsersRepository.class);
+        UsersRepository usersRepository = mock(UsersRepository.class, org.mockito.Mockito.CALLS_REAL_METHODS);
         AppSettingsService appSettingsService = mock(AppSettingsService.class);
         FirebaseCredential credential = mock(FirebaseCredential.class);
         String expectedUserId = stableUserId("operator@example.com");
@@ -293,7 +293,7 @@ class FirebaseServiceTest {
         when(usersRepository.findById(expectedUserId)).thenReturn(Optional.empty());
         when(usersRepository.save(any(Users.class))).thenAnswer(invocation -> invocation.getArgument(0));
 
-        FirebasePrincipal principal = (FirebasePrincipal) new FirebaseService(
+        FirebasePrincipal principal = (FirebasePrincipal) new FirebaseService<>(
                 configProperties,
                 usersRepository,
                 appSettingsService)
@@ -312,7 +312,7 @@ class FirebaseServiceTest {
         ConfigProperties configProperties = new ConfigProperties();
         configProperties.setOperatorUser(
                 "operator-install@deployment.invalid");
-        UsersRepository usersRepository = mock(UsersRepository.class);
+        UsersRepository usersRepository = mock(UsersRepository.class, org.mockito.Mockito.CALLS_REAL_METHODS);
         AppSettingsService appSettingsService =
                 mock(AppSettingsService.class);
         String email = "operator-install@deployment.invalid";
@@ -325,7 +325,7 @@ class FirebaseServiceTest {
                 .thenReturn(Optional.empty());
         when(usersRepository.save(any(Users.class)))
                 .thenAnswer(invocation -> invocation.getArgument(0));
-        FirebaseService service = new FirebaseService(
+        FirebaseService<Users> service = new FirebaseService<>(
                 configProperties,
                 usersRepository,
                 appSettingsService);
@@ -344,7 +344,7 @@ class FirebaseServiceTest {
         verify(usersRepository).save(any(Users.class));
 
         when(usersRepository.findFirstByEmail(email))
-                .thenReturn(Optional.of(created.getUser()));
+                .thenReturn(Optional.of(Users.class.cast(created.getUser())));
         assertThat(service.loadStoredBootstrapOperator(email))
                 .isNotNull();
         assertThat(service.loadStoredBootstrapOperator(
@@ -356,7 +356,7 @@ class FirebaseServiceTest {
         ConfigProperties configProperties = new ConfigProperties();
         configProperties.setOperatorUser(
                 "operator-install@deployment.invalid");
-        UsersRepository usersRepository = mock(UsersRepository.class);
+        UsersRepository usersRepository = mock(UsersRepository.class, org.mockito.Mockito.CALLS_REAL_METHODS);
         AppSettingsService appSettingsService =
                 mock(AppSettingsService.class);
         Users existing = new Users();
@@ -368,7 +368,7 @@ class FirebaseServiceTest {
                 "operator-install@deployment.invalid"))
                 .thenReturn(Optional.of(existing));
         when(usersRepository.save(existing)).thenReturn(existing);
-        FirebaseService service = new FirebaseService(
+        FirebaseService<Users> service = new FirebaseService<>(
                 configProperties,
                 usersRepository,
                 appSettingsService);
@@ -391,7 +391,7 @@ class FirebaseServiceTest {
     void demoOperatorLookupFailsClosedForMissingOrOrdinaryUsers() {
         ConfigProperties configProperties = new ConfigProperties();
         configProperties.setOperatorUser("dev@myscoutee.local");
-        UsersRepository usersRepository = mock(UsersRepository.class);
+        UsersRepository usersRepository = mock(UsersRepository.class, org.mockito.Mockito.CALLS_REAL_METHODS);
         AppSettingsService appSettingsService = mock(AppSettingsService.class);
         Users ordinary = new Users();
         ordinary.setUserId("ordinary");
@@ -400,7 +400,7 @@ class FirebaseServiceTest {
         when(usersRepository.findById("missing")).thenReturn(Optional.empty());
         when(usersRepository.findByUserId("ordinary")).thenReturn(Optional.of(ordinary));
 
-        FirebaseService service = new FirebaseService(
+        FirebaseService<Users> service = new FirebaseService<>(
                 configProperties,
                 usersRepository,
                 appSettingsService);
@@ -413,7 +413,7 @@ class FirebaseServiceTest {
     void storedOperatorFlagAddsOperatorAuthorityWithoutChangingLegacyBaseRole() {
         ConfigProperties configProperties = new ConfigProperties();
         configProperties.setMemberUser("member@myscoutee.local");
-        UsersRepository usersRepository = mock(UsersRepository.class);
+        UsersRepository usersRepository = mock(UsersRepository.class, org.mockito.Mockito.CALLS_REAL_METHODS);
         AppSettingsService appSettingsService = mock(AppSettingsService.class);
         Users operator = new Users();
         operator.setUserId("operator");
@@ -421,7 +421,7 @@ class FirebaseServiceTest {
         operator.setOperator(true);
         when(usersRepository.findByUserId("operator")).thenReturn(Optional.of(operator));
 
-        FirebasePrincipal principal = (FirebasePrincipal) new FirebaseService(
+        FirebasePrincipal principal = (FirebasePrincipal) new FirebaseService<>(
                 configProperties,
                 usersRepository,
                 appSettingsService)
@@ -435,7 +435,7 @@ class FirebaseServiceTest {
     @Test
     void returnsConcurrentlyCreatedOnboardingUserWhenInsertRaces() {
         ConfigProperties configProperties = mock(ConfigProperties.class);
-        UsersRepository usersRepository = mock(UsersRepository.class);
+        UsersRepository usersRepository = mock(UsersRepository.class, org.mockito.Mockito.CALLS_REAL_METHODS);
         AppSettingsService appSettingsService = mock(AppSettingsService.class);
         FirebaseCredential credential = mock(FirebaseCredential.class);
 
@@ -460,7 +460,7 @@ class FirebaseServiceTest {
                 .thenThrow(new DataIntegrityViolationException("duplicate user"))
                 .thenAnswer(invocation -> invocation.getArgument(0));
 
-        FirebaseService service = new FirebaseService(configProperties, usersRepository, appSettingsService);
+        FirebaseService<Users> service = new FirebaseService<>(configProperties, usersRepository, appSettingsService);
 
         UserDetails userDetails = service.loadUserByCredential(credential, null, "/auth/me");
 

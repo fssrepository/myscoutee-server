@@ -30,7 +30,7 @@ import com.raxim.myscoutee.domain.integrations.document.IntegrationParticipantIn
 import com.raxim.myscoutee.domain.events.api.EventOwnership.Event;
 import com.raxim.myscoutee.domain.integrations.dto.IntegrationDtos.*;
 import com.raxim.myscoutee.domain.events.api.EventOwnershipReads;
-import com.raxim.myscoutee.domain.access.api.AccessPermissions;
+import com.raxim.myscoutee.domain.access.api.ResourcePermissions;
 
 @Service
 public class IntegrationParticipantInviteService {
@@ -39,7 +39,7 @@ public class IntegrationParticipantInviteService {
     private final com.raxim.myscoutee.domain.events.api.MingleEncounters encounters;
     private final MongoTemplate mongo;
     private final EventOwnershipReads events;
-    private final AccessPermissions access;
+    private final ResourcePermissions access;
     private final PartnerInvitationAdmission members;
     private final IntegrationPublicEndpointResolver endpoint;
     private final SelectedProfile profiles;
@@ -49,7 +49,7 @@ public class IntegrationParticipantInviteService {
     private final EventOperations eventActions;
     private final SecureRandom random = new SecureRandom();
 
-    public IntegrationParticipantInviteService(MongoTemplate mongo, EventOwnershipReads events, AccessPermissions access,
+    public IntegrationParticipantInviteService(MongoTemplate mongo, EventOwnershipReads events, ResourcePermissions access,
             PartnerInvitationAdmission members, IntegrationPublicEndpointResolver endpoint, SelectedProfile profiles,
             com.raxim.myscoutee.domain.accounts.api.ProfileAuthentication profileAuthentication,
             GroupDirectory groupDirectory,

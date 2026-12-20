@@ -69,7 +69,7 @@ import com.raxim.myscoutee.domain.accounts.repository.UserSessionActionsReposito
 import com.raxim.myscoutee.domain.accounts.repository.UsersRepository;
 import com.raxim.myscoutee.domain.accounts.dto.AuthDtos.UserActivitiesDto;
 import com.raxim.myscoutee.domain.accounts.dto.AuthDtos.UserAssetCountersDto;
-import com.raxim.myscoutee.domain.accounts.dto.AuthDtos.UserDeleteRequestDto;
+import com.raxim.myscoutee.domain.accounts.dto.AccountLifecycleDtos.UserDeleteRequestDto;
 import com.raxim.myscoutee.domain.accounts.dto.AuthDtos.UserDto;
 import com.raxim.myscoutee.domain.accounts.dto.AuthDtos.UserEventCountersDto;
 import com.raxim.myscoutee.domain.accounts.dto.AuthDtos.UserFeedbackCountersDto;
@@ -79,7 +79,7 @@ import com.raxim.myscoutee.domain.accounts.dto.AuthDtos.UserRealtimeLongPollRequ
 import com.raxim.myscoutee.domain.accounts.dto.AuthDtos.UserReportUserSubmitRequestDto;
 import com.raxim.myscoutee.domain.assets.dto.AssetsDtos.AssetTicketsPageDto;
 import com.raxim.myscoutee.domain.accounts.dto.ExperienceDtos.ExperienceEntryDto;
-import com.raxim.myscoutee.common.dto.SharedDtos.LocationCoordinatesDto;
+import com.raxim.myscoutee.common.dto.LocationCoordinatesDto;
 import com.raxim.myscoutee.domain.access.security.AccessControlService;
 
 @ExtendWith(MockitoExtension.class)
@@ -158,7 +158,7 @@ class HomeUserProfileServiceTest {
                 .thenReturn(new AssetTicketsPageDto(List.of(), 0));
         service = new HomeUserProfileService(
                 usersRepository,
-                new SelectedProfileService(usersRepository),
+                new SelectedProfileService<>(usersRepository),
                 userFilterPreferencesRepository,
                 userExperienceProfilesRepository,
                 new com.raxim.myscoutee.domain.affinity.service.EdgeDirectoryService(userAffinityEdgesRepository),
@@ -177,24 +177,24 @@ class HomeUserProfileServiceTest {
         var messages = new org.springframework.context.support.StaticMessageSource();
         messages.addMessage("reports.can.only.be.submitted.for.an.event.organizer.or.a.member.you.shared.an.event.with", org.springframework.context.i18n.LocaleContextHolder.getLocale(),
                 "Reports can only be submitted for an event organizer or a member you shared an event with.");
-        submissions = new ModerationSubmissionService(new SelectedProfileService(usersRepository),
+        submissions = new ModerationSubmissionService(new SelectedProfileService<>(usersRepository),
                 new com.raxim.myscoutee.domain.chat.service.ChatReviewService(chatsRepository, chatMessagesRepository),
                 new com.raxim.myscoutee.domain.events.service.EventOwnershipService(activityEventsRepository, null),
                 new com.raxim.myscoutee.domain.events.service.MemberDirectoryService(activityMembersRepository, null),
                 new com.raxim.myscoutee.domain.content.service.UserFeedbackService(userFeedbackSubmissionsRepository),
                 new com.raxim.myscoutee.domain.content.service.CommunityReportService(userReportSubmissionsRepository, adminTelemetryService),
                 adminTelemetryService, messages);
-        var counters = new ProfileMenuCountersService(usersRepository, new SelectedProfileService(usersRepository));
+        var counters = new ProfileMenuCountersService(usersRepository, new SelectedProfileService<>(usersRepository));
         messages.addMessage("account.login.region.unavailable", org.springframework.context.i18n.LocaleContextHolder.getLocale(), "region denied");
         var lifecycle = new AccountLifecycleService(usersRepository, userSessionActionsRepository,
-                new SelectedProfileService(usersRepository),
-                new ProfileStatusWork(usersRepository, org.mockito.Mockito.mock(org.springframework.data.mongodb.core.MongoTemplate.class),
+                new SelectedProfileService<>(usersRepository),
+                new ProfileStatusWork<>(usersRepository, org.mockito.Mockito.mock(org.springframework.data.mongodb.core.MongoTemplate.class),
                         java.util.List.of(affinityRecomputeTaskService::enqueueAdminStatusChanged), null),
                 accessControlService, adminTelemetryService, new ProfileReadStateService(counters, java.util.List.of(service)),
                 org.mockito.Mockito.mock(com.raxim.myscoutee.domain.platform.api.JobAudience.class), java.util.Optional.empty(), messages);
         org.springframework.test.util.ReflectionTestUtils.setField(service, "lifecycle", lifecycle);
         org.springframework.test.util.ReflectionTestUtils.setField(service, "locations", new AccountLocationService(
-                usersRepository, new SelectedProfileService(usersRepository), accessControlService,
+                usersRepository, new SelectedProfileService<>(usersRepository), accessControlService,
                 countryPartitionService, regionSecurityProperties, new ProfileReadStateService(counters, java.util.List.of(service)), messages));
         org.springframework.test.util.ReflectionTestUtils.setField(service, "menuCounters", counters);
     }

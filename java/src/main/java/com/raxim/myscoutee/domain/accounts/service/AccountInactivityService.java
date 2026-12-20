@@ -14,8 +14,8 @@ import com.raxim.myscoutee.domain.accounts.repository.UserSessionActionsReposito
 public class AccountInactivityService implements AccountInactivity {
     private final UsersRepository usersRepository;
     private final UserSessionActionsRepository userSessionActionsRepository;
-    private final ProfileStatusWork statusWork;
-    public AccountInactivityService(UsersRepository usersRepository, UserSessionActionsRepository userSessionActionsRepository, ProfileStatusWork statusWork) {
+    private final ProfileStatusWork<Users> statusWork;
+    public AccountInactivityService(UsersRepository usersRepository, UserSessionActionsRepository userSessionActionsRepository, ProfileStatusWork<Users> statusWork) {
         this.usersRepository = usersRepository; this.userSessionActionsRepository = userSessionActionsRepository; this.statusWork = statusWork;
     }
     @Override public Outcome inactivate(String userId, int inactiveDays, Instant now) {

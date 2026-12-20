@@ -98,7 +98,7 @@ import com.raxim.myscoutee.common.dto.SharedDtos.PricingConfigDto;
 import com.raxim.myscoutee.domain.events.api.MemberDirectory;
 import com.raxim.myscoutee.domain.assets.repository.AssetsRepository;
 import com.raxim.myscoutee.domain.accounts.api.AssetProfiles;
-import com.raxim.myscoutee.domain.access.api.AccessPermissions;
+import com.raxim.myscoutee.domain.access.api.ResourcePermissions;
 import com.raxim.myscoutee.domain.notifications.api.NotificationDelivery;
 import com.raxim.myscoutee.domain.notifications.api.NotificationDelivery.NotificationIntent;
 
@@ -137,7 +137,7 @@ public class AssetsService implements com.raxim.myscoutee.domain.assets.api.Asse
     private final OperationalTelemetry adminTelemetryService;
     private final NotificationDelivery notificationOutboxService;
     private final AttachmentLifecycle chatAttachmentLifecycleService;
-    private final AccessPermissions accessControlService;
+    private final ResourcePermissions accessControlService;
     private final ActivityCounters userActivityCountersService;
     private ObjectProvider<ResourceAssignments> activitiesResourcesServiceProvider;
     private TicketAudit eventTicketAuditService;
@@ -157,7 +157,7 @@ public class AssetsService implements com.raxim.myscoutee.domain.assets.api.Asse
             OperationalTelemetry adminTelemetryService,
             NotificationDelivery notificationOutboxService,
             AttachmentLifecycle chatAttachmentLifecycleService,
-            AccessPermissions accessControlService,
+            ResourcePermissions accessControlService,
             ActivityCounters userActivityCountersService,
             AssetLifecycleWork lifecycleWork,
             @org.springframework.context.annotation.Lazy ContentRegistration contentModeration,

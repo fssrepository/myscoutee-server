@@ -11,15 +11,16 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
-import com.raxim.myscoutee.domain.chat.dto.ChatDtos.ChatDeviceDeleteRequestDto;
-import com.raxim.myscoutee.domain.chat.dto.ChatDtos.ChatDeviceUpsertRequestDto;
+import com.raxim.myscoutee.domain.chat.dto.ConversationDtos.ChatDeviceDeleteRequestDto;
+import com.raxim.myscoutee.domain.chat.dto.ConversationDtos.ChatDeviceUpsertRequestDto;
 import com.raxim.myscoutee.domain.chat.dto.ChatMessageDtos.ChatMessageDto;
-import com.raxim.myscoutee.domain.chat.dto.ChatDtos.ChatHeaderSyncResponseDto;
-import com.raxim.myscoutee.domain.chat.dto.ChatDtos.ChatMessageMutationRequestDto;
-import com.raxim.myscoutee.domain.chat.dto.ChatDtos.ChatMessagesPageResponseDto;
-import com.raxim.myscoutee.domain.chat.dto.ChatDtos.ChatMembersPageResponseDto;
+import com.raxim.myscoutee.domain.chat.dto.ConversationDtos.ChatHeaderSyncResponseDto;
+import com.raxim.myscoutee.domain.accounts.dto.AuthDtos.UserChatCountersDto;
+import com.raxim.myscoutee.domain.chat.dto.ConversationDtos.ChatMessageMutationRequestDto;
+import com.raxim.myscoutee.domain.chat.dto.ConversationDtos.ChatMessagesPageResponseDto;
+import com.raxim.myscoutee.domain.chat.dto.ConversationDtos.ChatMembersPageResponseDto;
 import com.raxim.myscoutee.domain.chat.dto.ChatDtos.ChatPageResponseDto;
-import com.raxim.myscoutee.domain.chat.dto.ChatDtos.ChatPostMessageRequestDto;
+import com.raxim.myscoutee.domain.chat.dto.ConversationDtos.ChatPostMessageRequestDto;
 import com.raxim.myscoutee.domain.chat.dto.ChatDtos.ChatDto;
 import com.raxim.myscoutee.domain.access.api.AccessPolicyKeys;
 import com.raxim.myscoutee.domain.access.api.RequiresPolicy;
@@ -40,7 +41,7 @@ public class ChatsController {
     }
 
     @GetMapping("/{chatId}/header-sync")
-    public ChatHeaderSyncResponseDto syncChatHeader(
+    public ChatHeaderSyncResponseDto<UserChatCountersDto> syncChatHeader(
             @PathVariable("chatId") String chatId,
             @RequestParam("userId") String userId,
             @RequestParam(value = "knownRevision", required = false) Long knownRevision) {

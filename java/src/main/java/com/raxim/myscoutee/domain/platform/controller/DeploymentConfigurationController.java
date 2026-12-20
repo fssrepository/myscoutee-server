@@ -10,7 +10,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 import com.raxim.myscoutee.domain.platform.dto.OperatorConfigurationDtos.DeploymentPublicConfigurationDto;
-import com.raxim.myscoutee.domain.platform.dto.OperatorConfigurationDtos.FirebasePublicConfigurationDto;
+import com.raxim.myscoutee.domain.platform.dto.DeploymentDtos.FirebasePublicConfigurationDto;
 import com.raxim.myscoutee.domain.payments.api.PaymentSimulatorConfiguration;
 import com.raxim.myscoutee.domain.platform.service.OperatorConfigurationService;
 import com.raxim.myscoutee.common.config.mongo.MongoSessionMode;

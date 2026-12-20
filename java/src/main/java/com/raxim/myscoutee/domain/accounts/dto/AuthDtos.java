@@ -1,11 +1,12 @@
 package com.raxim.myscoutee.domain.accounts.dto;
 
+import com.raxim.myscoutee.domain.accounts.api.AccountActions;
 import java.util.List;
 import java.util.Map;
 
 import com.raxim.myscoutee.domain.assets.dto.AssetsDtos.AssetTicketsPageDto;
 import com.raxim.myscoutee.domain.accounts.dto.ExperienceDtos.ExperienceEntryDto;
-import com.raxim.myscoutee.common.dto.SharedDtos.LocationCoordinatesDto;
+import com.raxim.myscoutee.common.dto.LocationCoordinatesDto;
 
 public final class AuthDtos {
     private AuthDtos() {
@@ -58,7 +59,7 @@ public final class AuthDtos {
             Integer paymentRefundsPending,
             Integer contactRequestsPending,
             Integer notifications,
-            java.util.Map<String, Integer> menuCounters) {
+            java.util.Map<String, Integer> menuCounters) implements com.raxim.myscoutee.domain.accounts.api.ChatCounters.Summary<UserChatCountersDto> {
 
         public UserMenuCountersDto(Integer game,
             Integer chats,
@@ -467,8 +468,6 @@ public final class AuthDtos {
             List<ProfileDetailRowDto> rows) {
     }
 
-    public record InterfaceModeRequest(String id, String interfaceMode) {}
-
     public record UserDto(
             String id,
             String name,
@@ -501,13 +500,13 @@ public final class AuthDtos {
             Boolean operator,
             UserActivitiesDto activities,
             UserNotificationPreferencesDto notificationPreferences,
-            String interfaceMode) {
+            String interfaceMode) implements AccountActions.Profile {
     }
 
     public record ProfileExtDto(
             UserDto profile,
             List<ExperienceEntryDto> experienceEntries,
-            String affiliateCode) {
+            String affiliateCode) implements AccountActions.ExtendedProfile<UserDto> {
         public ProfileExtDto(UserDto profile, List<ExperienceEntryDto> experienceEntries) {
             this(profile, experienceEntries, null);
         }
@@ -567,14 +566,6 @@ public final class AuthDtos {
     public record UserRealtimeLongPollRequestDto(
             String userId,
             String cursor) {
-    }
-
-    public record UserLocationEligibilityResponseDto(
-            boolean eligible,
-            String partitionKey,
-            String message,
-            boolean securityGateEnabled,
-            boolean locationRequired) {
     }
 
     public record DemoUserListItemDto(
@@ -650,14 +641,6 @@ public final class AuthDtos {
             String messageId,
             String assetId,
             String assetType) {
-    }
-
-    public record UserLogoutRequestDto(
-            String userId) {
-    }
-
-    public record UserDeleteRequestDto(
-            String userId) {
     }
 
 }

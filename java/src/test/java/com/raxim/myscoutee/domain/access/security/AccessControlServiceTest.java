@@ -78,7 +78,7 @@ class AccessControlServiceTest {
                 accessGrantsRepository,
                 accessPolicyDefinitionsRepository,
                 configProperties,
-                AccessPolicyTestSupport.conditionRegistry(),
+                AccessPolicyTestSupport.conditions(),
                 new MemberPolicyFacts(new com.raxim.myscoutee.domain.events.service.MemberDirectoryService(activityMembersRepository, null), new com.raxim.myscoutee.domain.events.service.EventOwnershipService(activityEventsRepository, null), new com.raxim.myscoutee.domain.assets.service.AssetOwnershipService(assetsRepository, null), new com.raxim.myscoutee.domain.accounts.service.ProfileDirectoryService(usersRepository, null)),
                 new ChatPolicyFacts(new com.raxim.myscoutee.domain.chat.service.ChatDirectoryService(chatsRepository, null), new com.raxim.myscoutee.domain.accounts.service.ProfileDirectoryService(usersRepository, null), adminMenuCounterService, java.util.List.of(new com.raxim.myscoutee.domain.access.security.CaseChatPolicyRestriction(new com.raxim.myscoutee.domain.community.service.CaseParticipantsService(org.mockito.Mockito.mock(com.raxim.myscoutee.domain.community.repository.ServiceCasesRepository.class), null, null), new com.raxim.myscoutee.domain.accounts.service.ProfileDirectoryService(usersRepository, null)))));
         service.loadAccessControlCacheAtStartup();

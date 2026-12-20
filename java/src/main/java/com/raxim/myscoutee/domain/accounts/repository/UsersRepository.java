@@ -9,12 +9,8 @@ import org.springframework.data.mongodb.repository.Query;
 
 import com.raxim.myscoutee.domain.accounts.document.Users;
 
-public interface UsersRepository extends PurgeProfiles<Users>, NotificationProfiles<Users>,
-        FirebaseProfiles<Users> {
-    @Query("{ 'userId': ?0, '$or': [ { 'integrationAccess.revision': ?1 }, { 'integrationAccess': null, '$expr': { '$eq': [?1, 0] } } ] }")
-    @org.springframework.data.mongodb.repository.Update("{ '$set': { 'integrationAccess': ?2 } }")
-    long updateIntegrationAccess(String userId, long expectedRevision,
-            com.raxim.myscoutee.domain.integrations.dto.IntegrationAccess value);
+public interface UsersRepository extends AccountProfiles<Users> {
+    @Override default Users newProfile() { return new Users(); }
 
     @Query("{ 'userId': ?0, 'workspaceGroupId': null }")
     @org.springframework.data.mongodb.repository.Update("{ '$set': { 'activeWorkspaceGroupId': ?1 } }")
@@ -23,10 +19,6 @@ public interface UsersRepository extends PurgeProfiles<Users>, NotificationProfi
     @Query("{ 'userId': ?0, 'activeWorkspaceGroupId': ?1 }")
     @org.springframework.data.mongodb.repository.Update("{ '$unset': { 'activeWorkspaceGroupId': '' } }")
     long clearActiveWorkspace(String accountId, String groupId);
-
-    @Query("{ 'userId': ?0 }")
-    @org.springframework.data.mongodb.repository.Update("{ '$set': { 'locationCoordinates': ?1, 'partitionKey': ?2 } }")
-    long updateLocation(String userId, Users.LocationCoordinatesRecord coordinates, String partitionKey);
 
     Optional<Users> findByWorkspaceGroupIdAndAccountUserId(String workspaceGroupId, String accountUserId);
     List<Users> findByAccountUserId(String accountUserId);
@@ -44,17 +36,7 @@ public interface UsersRepository extends PurgeProfiles<Users>, NotificationProfi
             sort = "{ 'name': 1, 'userId': 1 }", collation = "{ 'locale': 'en', 'strength': 2 }")
     Stream<Users> findDemoSelectorProfiles();
 
-    @Query("{ 'userId': ?0 }")
-    @org.springframework.data.mongodb.repository.Update("{ '$set': { 'interfaceMode': ?1 } }")
-    long updateInterfaceMode(String userId, String interfaceMode);
-
-
-    List<Users> findByProfileStatus(String profileStatus);
-
     List<Users> findByProfileStatusIn(Collection<String> profileStatuses);
 
-    List<Users> findByHostTier(String hostTier);
-
     List<Users> findByPartitionKey(String partitionKey);
-
 }

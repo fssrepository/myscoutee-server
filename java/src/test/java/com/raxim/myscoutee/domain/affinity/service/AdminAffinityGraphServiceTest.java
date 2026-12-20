@@ -32,7 +32,7 @@ import com.raxim.myscoutee.domain.administration.dto.AdminDtos.AdminAffinityGrap
 import com.raxim.myscoutee.domain.administration.dto.AdminDtos.AdminAffinityGraphMetaDto;
 import com.raxim.myscoutee.domain.administration.dto.AdminDtos.AdminAffinityGraphNeighborhoodDto;
 import com.raxim.myscoutee.domain.administration.dto.AdminDtos.AdminAffinityGraphTileDto;
-import com.raxim.myscoutee.domain.administration.dto.AdminDtos.AdminUserDto;
+import com.raxim.myscoutee.domain.administration.dto.AdminUserDto;
 import com.raxim.myscoutee.domain.affinity.repository.AdminAffinityGraphEdgesRepository;
 import com.raxim.myscoutee.domain.affinity.repository.AdminAffinityGraphForestsRepository;
 import com.raxim.myscoutee.domain.affinity.repository.AdminAffinityGraphLayoutsRepository;

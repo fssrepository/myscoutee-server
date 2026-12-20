@@ -15,7 +15,7 @@ import org.springframework.http.MediaType;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
-import com.raxim.myscoutee.domain.platform.dto.OperatorConfigurationDtos.ConfigurationTestRequestDto;
+import com.raxim.myscoutee.domain.platform.dto.DeploymentDtos.ConfigurationTestRequestDto;
 import com.raxim.myscoutee.domain.platform.dto.OperatorConfigurationDtos.OperatorConfigurationUpdateDto;
 import com.raxim.myscoutee.domain.platform.api.DeploymentConfigurationManagement;
 

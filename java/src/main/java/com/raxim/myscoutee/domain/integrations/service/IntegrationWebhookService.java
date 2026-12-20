@@ -57,7 +57,7 @@ import com.raxim.myscoutee.domain.integrations.repository.IntegrationTokensRepos
 import com.raxim.myscoutee.domain.integrations.repository.IntegrationWebhookDeliveriesRepository;
 import com.raxim.myscoutee.domain.integrations.repository.IntegrationWebhookSubscriptionsRepository;
 import com.raxim.myscoutee.domain.accounts.api.ProfileDirectory;
-import com.raxim.myscoutee.domain.integrations.service.IntegrationTokenService.AuthenticatedIntegrationClient;
+import com.raxim.myscoutee.domain.integrations.service.IntegrationTokens.AuthenticatedIntegrationClient;
 
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.ObjectMapper;

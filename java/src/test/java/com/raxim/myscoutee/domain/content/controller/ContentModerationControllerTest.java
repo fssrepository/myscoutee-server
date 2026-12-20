@@ -23,13 +23,11 @@ import static org.mockito.Mockito.*;
 class ContentModerationControllerTest {
     final AdministrativeActors admins = mock(AdministrativeActors.class);
     final com.raxim.myscoutee.domain.accounts.api.ProfileSummaries profiles = mock(com.raxim.myscoutee.domain.accounts.api.ProfileSummaries.class);
-    final com.raxim.myscoutee.domain.administration.api.AdministratorClassification classification =
-            new com.raxim.myscoutee.domain.administration.api.AdministratorClassification() {};
     final ContentModerationService moderation = mock(ContentModerationService.class);
     final CommunityGroupsService groups = mock(CommunityGroupsService.class);
     final MongoTemplate mongo = mock(MongoTemplate.class);
     final AssetsService assets = mock(AssetsService.class);
-    final ContentModerationController controller = new ContentModerationController(admins, profiles, classification, moderation, mongo,
+    final ContentModerationController controller = new ContentModerationController(admins, profiles, moderation, mongo,
             assets, mock(com.raxim.myscoutee.domain.events.api.EventModeration.class), groups);
 
     void member(String groupId) {

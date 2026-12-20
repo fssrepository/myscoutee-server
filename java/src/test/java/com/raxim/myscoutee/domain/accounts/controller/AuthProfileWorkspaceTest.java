@@ -14,6 +14,8 @@ import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.web.server.ResponseStatusException;
 import static org.assertj.core.api.Assertions.*;
 import static org.mockito.Mockito.*;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
 @Tag("standard")
 class AuthProfileWorkspaceTest {
@@ -61,5 +63,25 @@ class AuthProfileWorkspaceTest {
         assertThatThrownBy(() -> controller.loadProfileExt("account", "next", null, null, new MockHttpServletResponse()))
                 .isInstanceOfSatisfying(ResponseStatusException.class, error -> assertThat(error.getStatusCode().value()).isEqualTo(401));
         verifyNoMoreInteractions(groups);
+    }
+
+    @Test void inheritedProfileRoutesBindTheBackendPayloadAndKeepWorkspaceSelection() throws Exception {
+        var mvc = org.springframework.test.web.servlet.setup.MockMvcBuilders.standaloneSetup(controller).build();
+        mvc.perform(post("/auth/me/profile-ext").contentType("application/json")
+                .content("""
+                        {"profile":{"id":"member"},"affiliateCode":"invitation"}
+                        """)).andExpect(status().isOk());
+        verify(profiles).saveUserProfileExt(argThat(value ->
+                "member".equals(value.profile().id()) && "invitation".equals(value.affiliateCode())));
+
+        var actor = new Users();
+        actor.setUserId("account");
+        when(profiles.loadProfileExtById("member", 47d, 19d)).thenReturn(new ProfileExtByIdResponseDto(null, 0, null, null));
+        when(profiles.resolveCurrentUser("member")).thenReturn(actor);
+        when(groups.loadProfileWorkspace("account", null, "chosen")).thenReturn(new ProfileWorkspaceDto(null, null));
+        mvc.perform(get("/auth/me/profile-ext").param("userId", "member").param("groupId", "chosen")
+                        .param("latitude", "47").param("longitude", "19"))
+                .andExpect(status().isOk()).andExpect(header().string("Cache-Control", "no-store"));
+        verify(groups).loadProfileWorkspace("account", null, "chosen");
     }
 }

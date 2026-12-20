@@ -8,7 +8,6 @@ import com.raxim.myscoutee.domain.platform.api.JobAudience;
 
 import java.time.Duration;
 import java.time.Instant;
-import java.util.LinkedHashMap;
 import java.util.Map;
 
 import org.slf4j.Logger;
@@ -101,7 +100,7 @@ public class AdminTelemetryService implements com.raxim.myscoutee.domain.adminis
                 safeText(actorUserId),
                 Math.max(1L, amount),
                 Instant.now().toString(),
-                scopedTags(tags, groupId));
+                AdminTelemetryEvent.scopedTags(tags, groupId));
         try {
             stringRedisTemplate.opsForStream().add(
                     StreamRecords.mapBacked(Map.of("payload", objectMapper.writeValueAsString(event)))
@@ -113,27 +112,6 @@ public class AdminTelemetryService implements com.raxim.myscoutee.domain.adminis
         } catch (Exception exception) {
             LOGGER.warn("Unable to enqueue admin telemetry event {}.", normalizedEventKey, exception);
         }
-    }
-
-    private Map<String, String> scopedTags(Map<String, String> tags, String groupId) {
-        var scoped = new LinkedHashMap<>(normalizeTags(tags));
-        scoped.put("baseGroupId", groupId == null ? "global" : groupId);
-        return scoped;
-    }
-
-    private Map<String, String> normalizeTags(Map<String, String> tags) {
-        if (tags == null || tags.isEmpty()) {
-            return Map.of();
-        }
-        Map<String, String> normalized = new LinkedHashMap<>();
-        for (Map.Entry<String, String> entry : tags.entrySet()) {
-            String key = safeText(entry.getKey());
-            String value = safeText(entry.getValue());
-            if (StringUtils.hasText(key) && StringUtils.hasText(value)) {
-                normalized.put(key, value);
-            }
-        }
-        return normalized;
     }
 
     private String safeText(String value) {

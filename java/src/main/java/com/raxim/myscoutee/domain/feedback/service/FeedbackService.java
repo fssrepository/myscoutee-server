@@ -53,7 +53,7 @@ import com.raxim.myscoutee.domain.events.api.EventOwnershipReads;
 import com.raxim.myscoutee.domain.feedback.repository.FeedbackAnswersRepository;
 import com.raxim.myscoutee.domain.feedback.repository.FeedbackStatesRepository;
 import com.raxim.myscoutee.domain.accounts.api.ProfileSummaries;
-import com.raxim.myscoutee.domain.access.api.AccessPermissions;
+import com.raxim.myscoutee.domain.access.api.ResourcePermissions;
 import com.raxim.myscoutee.domain.feedback.mapper.FeedbackStatMapper;
 import com.raxim.myscoutee.domain.feedback.mapper.FeedbackStatMapper.FeedbackStatRecord;
 import com.raxim.myscoutee.domain.notifications.api.NotificationDelivery;
@@ -79,7 +79,7 @@ public class FeedbackService {
     private final ProfileSummaries usersRepository;
     private final AffinityStatusChanges affinityRecomputeTaskService;
     private final OperationalTelemetry adminTelemetryService;
-    private final AccessPermissions accessControlService;
+    private final ResourcePermissions accessControlService;
     private final ActivityCounters userActivityCountersService;
     private final FeedbackStatMapper feedbackStatMapper;
     private final NotificationDelivery notificationOutboxService;
@@ -94,7 +94,7 @@ public class FeedbackService {
             ProfileSummaries usersRepository,
             AffinityStatusChanges affinityRecomputeTaskService,
             OperationalTelemetry adminTelemetryService,
-            AccessPermissions accessControlService,
+            ResourcePermissions accessControlService,
             ActivityCounters userActivityCountersService,
             FeedbackStatMapper feedbackStatMapper,
             NotificationDelivery notificationOutboxService,

@@ -52,7 +52,7 @@ public final class RemoteHelpAdministration extends RemoteReadTransport implemen
                 "help-administration.adminstate_4", HelpAdministrationProtocol.MAX_RESPONSE_BYTES, v -> true);
         return result;
     }
-    @Override public com.raxim.myscoutee.domain.help.dto.HelpCenterDtos.HelpCenterStateDto saveRevision(com.raxim.myscoutee.domain.help.dto.HelpCenterDtos.HelpCenterRevisionSaveRequestDto request) {
+    @Override public com.raxim.myscoutee.domain.help.dto.HelpCenterDtos.HelpCenterStateDto saveRevision(com.raxim.myscoutee.domain.help.dto.HelpCenterAdminDtos.HelpCenterRevisionSaveRequestDto request) {
         var command = new HelpAdministrationProtocol.SaveRevision1(HelpAdministrationProtocol.Scope.current(), request);
         if (!HelpAdministrationProtocol.valid(command)) throw new IllegalArgumentException("Invalid help-administration request");
         byte[] bytes = mapper.writeValueAsBytes(command);
@@ -61,7 +61,7 @@ public final class RemoteHelpAdministration extends RemoteReadTransport implemen
                 "help-administration.saverevision_1", HelpAdministrationProtocol.MAX_RESPONSE_BYTES, v -> true);
         return result;
     }
-    @Override public com.raxim.myscoutee.domain.help.dto.HelpCenterDtos.HelpCenterStateDto saveRevision(com.raxim.myscoutee.domain.help.dto.HelpCenterDtos.HelpCenterRevisionSaveRequestDto request, String documentType) {
+    @Override public com.raxim.myscoutee.domain.help.dto.HelpCenterDtos.HelpCenterStateDto saveRevision(com.raxim.myscoutee.domain.help.dto.HelpCenterAdminDtos.HelpCenterRevisionSaveRequestDto request, String documentType) {
         var command = new HelpAdministrationProtocol.SaveRevision2(HelpAdministrationProtocol.Scope.current(), request, documentType);
         if (!HelpAdministrationProtocol.valid(command)) throw new IllegalArgumentException("Invalid help-administration request");
         byte[] bytes = mapper.writeValueAsBytes(command);
@@ -70,7 +70,7 @@ public final class RemoteHelpAdministration extends RemoteReadTransport implemen
                 "help-administration.saverevision_2", HelpAdministrationProtocol.MAX_RESPONSE_BYTES, v -> true);
         return result;
     }
-    @Override public com.raxim.myscoutee.domain.help.dto.HelpCenterDtos.HelpCenterStateDto activateRevision(String revisionId, com.raxim.myscoutee.domain.help.dto.HelpCenterDtos.HelpCenterAdminActionRequestDto request) {
+    @Override public com.raxim.myscoutee.domain.help.dto.HelpCenterDtos.HelpCenterStateDto activateRevision(String revisionId, com.raxim.myscoutee.domain.help.dto.HelpCenterAdminDtos.HelpCenterAdminActionRequestDto request) {
         var command = new HelpAdministrationProtocol.ActivateRevision1(HelpAdministrationProtocol.Scope.current(), revisionId, request);
         if (!HelpAdministrationProtocol.valid(command)) throw new IllegalArgumentException("Invalid help-administration request");
         byte[] bytes = mapper.writeValueAsBytes(command);
@@ -79,7 +79,7 @@ public final class RemoteHelpAdministration extends RemoteReadTransport implemen
                 "help-administration.activaterevision_1", HelpAdministrationProtocol.MAX_RESPONSE_BYTES, v -> true);
         return result;
     }
-    @Override public com.raxim.myscoutee.domain.help.dto.HelpCenterDtos.HelpCenterStateDto activateRevision(String revisionId, com.raxim.myscoutee.domain.help.dto.HelpCenterDtos.HelpCenterAdminActionRequestDto request, String documentType) {
+    @Override public com.raxim.myscoutee.domain.help.dto.HelpCenterDtos.HelpCenterStateDto activateRevision(String revisionId, com.raxim.myscoutee.domain.help.dto.HelpCenterAdminDtos.HelpCenterAdminActionRequestDto request, String documentType) {
         var command = new HelpAdministrationProtocol.ActivateRevision2(HelpAdministrationProtocol.Scope.current(), revisionId, request, documentType);
         if (!HelpAdministrationProtocol.valid(command)) throw new IllegalArgumentException("Invalid help-administration request");
         byte[] bytes = mapper.writeValueAsBytes(command);
@@ -88,7 +88,7 @@ public final class RemoteHelpAdministration extends RemoteReadTransport implemen
                 "help-administration.activaterevision_2", HelpAdministrationProtocol.MAX_RESPONSE_BYTES, v -> true);
         return result;
     }
-    @Override public com.raxim.myscoutee.domain.help.dto.HelpCenterDtos.HelpCenterStateDto deleteRevision(String revisionId, com.raxim.myscoutee.domain.help.dto.HelpCenterDtos.HelpCenterAdminActionRequestDto request) {
+    @Override public com.raxim.myscoutee.domain.help.dto.HelpCenterDtos.HelpCenterStateDto deleteRevision(String revisionId, com.raxim.myscoutee.domain.help.dto.HelpCenterAdminDtos.HelpCenterAdminActionRequestDto request) {
         var command = new HelpAdministrationProtocol.DeleteRevision1(HelpAdministrationProtocol.Scope.current(), revisionId, request);
         if (!HelpAdministrationProtocol.valid(command)) throw new IllegalArgumentException("Invalid help-administration request");
         byte[] bytes = mapper.writeValueAsBytes(command);
@@ -97,7 +97,7 @@ public final class RemoteHelpAdministration extends RemoteReadTransport implemen
                 "help-administration.deleterevision_1", HelpAdministrationProtocol.MAX_RESPONSE_BYTES, v -> true);
         return result;
     }
-    @Override public com.raxim.myscoutee.domain.help.dto.HelpCenterDtos.HelpCenterStateDto deleteRevision(String revisionId, com.raxim.myscoutee.domain.help.dto.HelpCenterDtos.HelpCenterAdminActionRequestDto request, String documentType) {
+    @Override public com.raxim.myscoutee.domain.help.dto.HelpCenterDtos.HelpCenterStateDto deleteRevision(String revisionId, com.raxim.myscoutee.domain.help.dto.HelpCenterAdminDtos.HelpCenterAdminActionRequestDto request, String documentType) {
         var command = new HelpAdministrationProtocol.DeleteRevision2(HelpAdministrationProtocol.Scope.current(), revisionId, request, documentType);
         if (!HelpAdministrationProtocol.valid(command)) throw new IllegalArgumentException("Invalid help-administration request");
         byte[] bytes = mapper.writeValueAsBytes(command);

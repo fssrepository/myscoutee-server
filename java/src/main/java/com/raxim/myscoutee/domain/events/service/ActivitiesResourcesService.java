@@ -53,7 +53,7 @@ import com.raxim.myscoutee.domain.events.repository.ActivitySubEventResourcesRep
 import com.raxim.myscoutee.domain.events.repository.ActivitySubEventStageRuntimeRepository;
 import com.raxim.myscoutee.domain.events.repository.ActivityEventsRepository;
 import com.raxim.myscoutee.domain.accounts.api.ProfileSummaries;
-import com.raxim.myscoutee.domain.access.api.AccessPermissions;
+import com.raxim.myscoutee.domain.access.api.ResourcePermissions;
 import com.raxim.myscoutee.domain.events.mapper.ActivitySubEventResourceMapper;
 import com.raxim.myscoutee.domain.notifications.api.NotificationDelivery;
 import com.raxim.myscoutee.domain.notifications.api.NotificationDelivery.NotificationIntent;
@@ -69,7 +69,7 @@ public class ActivitiesResourcesService implements com.raxim.myscoutee.domain.ev
     private final ProfileSummaries usersRepository;
     private final Assets assetsService;
     private final ObjectProvider<ActivitiesMembersService> activitiesMembersServiceProvider;
-    private final AccessPermissions accessControlService;
+    private final ResourcePermissions accessControlService;
     private final ActivitySubEventResourceMapper activitySubEventResourceMapper;
     private final EventSlotReadModelService eventSlotReadModelService;
     private final ActivityTournamentGroupCounterService tournamentGroupCounterService;
@@ -83,7 +83,7 @@ public class ActivitiesResourcesService implements com.raxim.myscoutee.domain.ev
             ProfileSummaries usersRepository,
             Assets assetsService,
             ObjectProvider<ActivitiesMembersService> activitiesMembersServiceProvider,
-            AccessPermissions accessControlService,
+            ResourcePermissions accessControlService,
             ActivitySubEventResourceMapper activitySubEventResourceMapper,
             EventSlotReadModelService eventSlotReadModelService,
             ActivityTournamentGroupCounterService tournamentGroupCounterService,

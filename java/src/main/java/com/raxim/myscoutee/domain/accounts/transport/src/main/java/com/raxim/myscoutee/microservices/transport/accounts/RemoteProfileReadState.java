@@ -3,7 +3,6 @@ package com.raxim.myscoutee.microservices.transport.accounts;
 import java.net.URI;
 import java.time.Duration;
 import java.util.Collection;
-import java.util.Map;
 import com.raxim.myscoutee.domain.accounts.api.ProfileReadState;
 import com.raxim.myscoutee.domain.accounts.dto.AuthDtos.UserMenuCountersDto;
 import com.raxim.myscoutee.microservices.transport.common.RemoteReadTransport;
@@ -20,12 +19,9 @@ public final class RemoteProfileReadState extends RemoteReadTransport implements
         super(origin, token, allowHttp, connectTimeout, requestTimeout, mapper, metrics); this.mapper = mapper; this.signer = signer;
     }
     @Override public UserMenuCountersDto queryMenuCounters(String userId) {
-        var query = new ProfileReadStateProtocol.CounterQuery(userId);
-        if (!ProfileReadStateProtocol.valid(query)) throw new IllegalArgumentException("Invalid counter query");
-        byte[] bytes = mapper.writeValueAsBytes(query);
-        String proof = signer.issueForCurrent(ProfileReadStateProtocol.AUDIENCE, "POST", ProfileReadStateProtocol.COUNTERS, bytes);
-        return exchangeAuthorized(ProfileReadStateProtocol.COUNTERS, bytes, new TypeReference<UserMenuCountersDto>() {},
-                "profile-read-state.counters", 1048576, value -> true, Map.of(ActorDelegation.HEADER, proof));
+        return exchangeDelegated(signer, ProfileReadStateQueries.AUDIENCE, ProfileReadStateQueries.COUNTERS,
+                ProfileReadStateQueries.counters(userId), new TypeReference<UserMenuCountersDto>() {},
+                "profile-read-state.counters", 1048576, value -> true);
     }
     @Override public void evictUserReadCaches(String userId) { evictUserReadCaches(java.util.Collections.singletonList(userId)); }
     @Override public void evictUserReadCaches(Collection<String> userIds) {

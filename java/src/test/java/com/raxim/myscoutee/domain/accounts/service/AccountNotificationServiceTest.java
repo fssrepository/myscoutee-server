@@ -25,7 +25,7 @@ import com.raxim.myscoutee.domain.accounts.repository.UsersRepository;
 class AccountNotificationServiceTest {
     private final UsersRepository users = mock(UsersRepository.class);
     private final MongoTemplate mongo = mock(MongoTemplate.class);
-    private final AccountNotificationService service = new AccountNotificationService(users, mongo);
+    private final AccountNotificationService<Users> service = new AccountNotificationService<>(users, mongo);
 
     @Test
     void lateRemovalAfterChangingStoreCannotClearTheNewRegistration() {

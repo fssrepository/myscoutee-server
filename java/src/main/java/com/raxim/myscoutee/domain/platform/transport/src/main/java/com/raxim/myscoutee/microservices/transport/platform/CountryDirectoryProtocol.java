@@ -1,6 +1,6 @@
 package com.raxim.myscoutee.microservices.transport.platform;
 
-import com.raxim.myscoutee.common.dto.SharedDtos.LocationCoordinatesDto;
+import com.raxim.myscoutee.common.dto.LocationCoordinatesDto;
 import com.raxim.myscoutee.domain.platform.api.CountryDirectory;
 
 public final class CountryDirectoryProtocol {
@@ -9,7 +9,7 @@ public final class CountryDirectoryProtocol {
     public static final String PARTITIONS = "/_internal/v1/platform/countries/partitions";
     public static final int MAX_REQUEST_BYTES = 16384;
     private CountryDirectoryProtocol() {}
-    public record CountryDto(String countryCode, String countryName) implements CountryDirectory.Country {
+    public record CountryDto(String countryCode, String countryName) implements com.raxim.myscoutee.domain.platform.api.Country {
         @Override public String getCountryCode() { return countryCode; }
         @Override public String getCountryName() { return countryName; }
     }

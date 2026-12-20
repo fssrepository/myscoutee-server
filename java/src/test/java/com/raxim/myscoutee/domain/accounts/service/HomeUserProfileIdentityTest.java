@@ -32,7 +32,7 @@ class HomeUserProfileIdentityTest {
     @org.junit.jupiter.api.BeforeEach
     void wireSelectionOwner() {
         org.springframework.test.util.ReflectionTestUtils.setField(service, "selectedProfile",
-                new SelectedProfileService(usersRepository));
+                new SelectedProfileService<>(usersRepository));
     }
 
     @AfterEach

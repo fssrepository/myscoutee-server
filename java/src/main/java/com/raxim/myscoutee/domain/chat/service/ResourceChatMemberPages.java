@@ -1,6 +1,7 @@
 package com.raxim.myscoutee.domain.chat.service;
 
 import static com.raxim.myscoutee.domain.chat.service.ChatRecordContext.*;
+import static com.raxim.myscoutee.domain.chat.service.ChatRecordValues.*;
 import java.util.*;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
@@ -10,6 +11,7 @@ import com.raxim.myscoutee.domain.events.api.MemberDirectory;
 import com.raxim.myscoutee.domain.events.api.MemberDirectory.Member;
 import com.raxim.myscoutee.domain.chat.mapper.ChatMapper;
 import com.raxim.myscoutee.domain.chat.dto.ChatDtos.*;
+import com.raxim.myscoutee.domain.chat.dto.ConversationDtos.*;
 
 @Service
 class ResourceChatMemberPages implements ChatMemberPages {
@@ -29,7 +31,7 @@ class ResourceChatMemberPages implements ChatMemberPages {
         var memberRecords = memberPage.items();
         Set<String> pageMemberIds = memberRecords.stream()
                 .map(Member::getUserId)
-                .map(ChatRecordContext::normalizeId)
+                .map(ChatRecordValues::normalizeId)
                 .filter(StringUtils::hasText)
                 .collect(java.util.stream.Collectors.toCollection(LinkedHashSet::new));
         Map<String, ProfileSummary> usersById = new LinkedHashMap<>();

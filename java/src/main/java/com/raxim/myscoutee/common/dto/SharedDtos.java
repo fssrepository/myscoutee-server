@@ -13,11 +13,6 @@ public final class SharedDtos {
     private SharedDtos() {
     }
 
-    public record LocationCoordinatesDto(
-            Double latitude,
-            Double longitude) {
-    }
-
     public record DateRangeDto(
             String startAt,
             String endAt,

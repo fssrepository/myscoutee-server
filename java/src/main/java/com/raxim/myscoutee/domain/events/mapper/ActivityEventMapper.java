@@ -14,7 +14,7 @@ import com.raxim.myscoutee.domain.events.document.ActivityEvent;
 import com.raxim.myscoutee.domain.events.document.SubEventItem;
 import com.raxim.myscoutee.domain.events.dto.EventsDtos.EventDto;
 import com.raxim.myscoutee.common.dto.SharedDtos.EventSlotOccurrenceDto;
-import com.raxim.myscoutee.common.dto.SharedDtos.LocationCoordinatesDto;
+import com.raxim.myscoutee.common.dto.LocationCoordinatesDto;
 import com.raxim.myscoutee.domain.events.service.ActivitiesMembersService;
 
 @Component

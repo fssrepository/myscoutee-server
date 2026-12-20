@@ -34,12 +34,12 @@ class ProfileStatusWorkTest {
             assertThat(JobGroupContext.groupId()).isEqualTo("workspace");
             throw new IllegalStateException("reply lost after enqueue");
         });
-        new ProfileStatusWork(users, mongo, java.util.List.of(affinity::enqueueAdminStatusChanged), databases).save(user);
+        new ProfileStatusWork<>(users, mongo, java.util.List.of(affinity::enqueueAdminStatusChanged), databases).save(user);
         String persisted = user.getProfileStatusWork();
         verify(mongo, never()).updateFirst(any(), any(Update.class), eq(Users.class));
         when(mongo.find(any(Query.class), eq(Users.class))).thenReturn(List.of(user));
         doReturn(null).when(affinity).enqueueAdminStatusChanged("profile");
-        new ProfileStatusWork(users, mongo, java.util.List.of(affinity::enqueueAdminStatusChanged), databases).recover();
+        new ProfileStatusWork<>(users, mongo, java.util.List.of(affinity::enqueueAdminStatusChanged), databases).recover();
         var guard = ArgumentCaptor.forClass(Query.class);
         verify(mongo).updateFirst(guard.capture(), any(Update.class), eq(Users.class));
         assertThat(guard.getValue().getQueryObject()).containsEntry("userId", "profile").containsEntry("profileStatusWork", persisted);
@@ -64,7 +64,7 @@ class ProfileStatusWorkTest {
         });
         when(support.sendAdminSupportMessage(anyString(), anyString(), anyString(), anyString(), anyString(), anyString(), anyString()))
                 .thenThrow(new IllegalStateException("accepted message reply lost")).thenReturn(null);
-        var work = new ProfileStatusWork(users, mongo, java.util.List.of(affinity::enqueueAdminStatusChanged), databases);
+        var work = new ProfileStatusWork<>(users, mongo, java.util.List.of(affinity::enqueueAdminStatusChanged), databases);
         org.springframework.test.util.ReflectionTestUtils.setField(work, "supportMessages", support);
         var service = new ProfileModerationService(users, work);
         var notice = new com.raxim.myscoutee.domain.accounts.api.ProfileModeration.SupportNotice("admin", "Admin", "A", "Reason");
@@ -73,7 +73,7 @@ class ProfileStatusWorkTest {
         String receipt = user.getProfileSupportWork().getFirst().id();
         verify(mongo, never()).updateFirst(any(), any(Update.class), eq(Users.class));
         when(mongo.find(any(Query.class), eq(Users.class))).thenReturn(List.of(user));
-        var replacement = new ProfileStatusWork(users, mongo, java.util.List.of(affinity::enqueueAdminStatusChanged), databases);
+        var replacement = new ProfileStatusWork<>(users, mongo, java.util.List.of(affinity::enqueueAdminStatusChanged), databases);
         org.springframework.test.util.ReflectionTestUtils.setField(replacement, "supportMessages", support);
         replacement.recover();
         verify(support, times(2)).sendAdminSupportMessage("profile", "admin", "Admin", "A", "Reason", "blocked", receipt);

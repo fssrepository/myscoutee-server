@@ -23,16 +23,7 @@ public final class SelectedProfileEndpoint {
     }
     @PostMapping(value = SelectedProfileProtocol.PATH, produces = "application/json")
     public ResponseEntity<?> selected(HttpServletRequest request) throws java.io.IOException {
-        try {
-            var verified = DelegatedRequestBodies.read(request, mapper, verifier, SelectedProfileProtocol.AUDIENCE,
-                    SelectedProfileProtocol.PATH, SelectedProfileProtocol.Query.class, SelectedProfileProtocol.MAX_REQUEST_BYTES);
-            if (!SelectedProfileProtocol.valid(verified.value())) throw new ReadQueryBodies.RejectedQuery(400, "INVALID_REQUEST");
-            var selected = verified.call(() -> owner.resolveSelectedIdentity(verified.value().requestedUserId()));
-            if (selected != null && !selected.equals(verified.principal().getProfileIdentity())) throw new AccessDeniedException("Actor mismatch");
-            return response(200, new SelectedProfileProtocol.Result(true, selected));
-        } catch (AccessDeniedException denied) { return response(403, new SelectedProfileProtocol.Error("INVALID_DELEGATION")); }
-        catch (ReadQueryBodies.RejectedQuery invalid) { return response(invalid.status(), new SelectedProfileProtocol.Error(invalid.code())); }
-        catch (RuntimeException unavailable) { return response(503, new SelectedProfileProtocol.Error("PROFILE_SELECTION_UNAVAILABLE")); }
+        return ProfileRequests.selected(request, mapper, verifier, owner);
     }
     @PostMapping(value = SelectedProfileProtocol.DISCOVERY, produces = "application/json")
     public ResponseEntity<?> discovery(HttpServletRequest request) throws java.io.IOException {

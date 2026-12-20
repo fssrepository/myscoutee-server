@@ -1,6 +1,7 @@
 package com.raxim.myscoutee.domain.chat.service;
 
 import static com.raxim.myscoutee.domain.chat.service.ChatRecordContext.*;
+import static com.raxim.myscoutee.domain.chat.service.ChatRecordValues.*;
 import static com.raxim.myscoutee.domain.chat.service.ChatActivityContext.*;
 
 import java.time.Instant;
@@ -18,7 +19,7 @@ import com.raxim.myscoutee.domain.chat.document.Chat;
 import com.raxim.myscoutee.domain.chat.dto.ChatDtos.*;
 import com.raxim.myscoutee.domain.chat.dto.ChatMessageDtos.ChatMessageDto;
 import com.raxim.myscoutee.domain.chat.repository.ChatsRepository;
-import com.raxim.myscoutee.domain.chat.service.ChatService.ChatCounterChange;
+import com.raxim.myscoutee.domain.chat.service.ChatOperations.ChatCounterChange;
 import com.raxim.myscoutee.domain.accounts.api.ProfileSummaries;
 import com.raxim.myscoutee.domain.accounts.api.ProfileSummary;
 import com.raxim.myscoutee.domain.events.api.EventOwnershipReads;
@@ -79,7 +80,7 @@ public class ResourceConversationService implements EventConversations, CaseConv
         MainEventChatDocumentsResult result = ensureMainEventChatDocuments(event, participantUserIds);
         Set<String> createdOwnerUserIds = result.createdDocuments().stream()
                 .map(Chat::getOwnerUserId)
-                .map(ChatRecordContext::normalizeId)
+                .map(ChatRecordValues::normalizeId)
                 .filter(StringUtils::hasText)
                 .collect(java.util.stream.Collectors.toCollection(LinkedHashSet::new));
         return new PublishedMainEventChatResult(result.chatId(), createdOwnerUserIds);
@@ -92,7 +93,7 @@ public class ResourceConversationService implements EventConversations, CaseConv
         List<String> memberUserIds = participantUserIds == null
                 ? List.of()
                 : participantUserIds.stream()
-                        .map(ChatRecordContext::normalizeId)
+                        .map(ChatRecordValues::normalizeId)
                         .filter(StringUtils::hasText)
                         .distinct()
                         .sorted()

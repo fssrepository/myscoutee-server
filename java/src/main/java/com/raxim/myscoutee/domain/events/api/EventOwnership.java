@@ -1,5 +1,7 @@
 package com.raxim.myscoutee.domain.events.api;
 
+import com.raxim.myscoutee.common.dto.LocationCoordinatesDto;
+
 import java.util.List;
 import com.raxim.myscoutee.common.dto.SharedDtos.*;
 

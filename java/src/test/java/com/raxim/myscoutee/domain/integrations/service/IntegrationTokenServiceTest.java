@@ -24,7 +24,7 @@ import org.springframework.data.mongodb.core.query.Update;
 import org.springframework.web.server.ResponseStatusException;
 
 import com.raxim.myscoutee.domain.integrations.document.IntegrationToken;
-import com.raxim.myscoutee.domain.integrations.dto.IntegrationDtos.IntegrationTokenCreateRequestDto;
+import com.raxim.myscoutee.domain.integrations.dto.IntegrationClientDtos.IntegrationTokenCreateRequestDto;
 import com.raxim.myscoutee.domain.integrations.repository.IntegrationTokensRepository;
 import com.raxim.myscoutee.domain.integrations.repository.IntegrationWebhookSubscriptionsRepository;
 

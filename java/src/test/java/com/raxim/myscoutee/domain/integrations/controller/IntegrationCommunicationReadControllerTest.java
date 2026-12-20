@@ -14,12 +14,13 @@ import com.raxim.myscoutee.domain.accounts.document.Users;
 import com.raxim.myscoutee.domain.accounts.security.firebase.dto.FirebasePrincipal;
 import com.raxim.myscoutee.domain.chat.api.ChatQueries;
 import com.raxim.myscoutee.domain.chat.dto.ChatDtos.*;
+import com.raxim.myscoutee.domain.chat.dto.ConversationDtos.*;
 import com.raxim.myscoutee.domain.notifications.api.NotificationReads;
 import com.raxim.myscoutee.domain.notifications.dto.NotificationDtos.UserNotificationsPageResponseDto;
 import com.raxim.myscoutee.domain.integrations.dto.IntegrationAccess;
 import com.raxim.myscoutee.domain.integrations.service.IntegrationCapabilitiesService;
 import com.raxim.myscoutee.domain.integrations.service.IntegrationRoleAccessService;
-import com.raxim.myscoutee.domain.integrations.service.IntegrationTokenService.AuthenticatedIntegrationClient;
+import com.raxim.myscoutee.domain.integrations.service.IntegrationTokens.AuthenticatedIntegrationClient;
 
 @Tag("standard")
 class IntegrationCommunicationReadControllerTest {

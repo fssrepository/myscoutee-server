@@ -1,17 +1,13 @@
 package com.raxim.myscoutee.domain.access.security;
 
 import com.raxim.myscoutee.domain.accounts.api.FriendshipReads;
-import java.nio.charset.StandardCharsets;
-import java.util.ArrayList;
 import java.util.List;
-import java.util.Locale;
 import org.springframework.stereotype.Component;
-import org.springframework.web.util.UriUtils;
 import com.raxim.myscoutee.domain.media.api.MediaAccessPaths;
 
 /** Current resource visibility; only small indexed metadata reads, never event graph reconstruction. */
 @Component
-public class MediaPolicyFacts {
+public class MediaPolicyFacts extends MediaVisibility implements com.raxim.myscoutee.domain.access.api.MediaReadPolicy {
     private final com.raxim.myscoutee.domain.campaigns.api.CampaignMediaVisibility campaignCatalog;
     private com.raxim.myscoutee.domain.administration.api.AdministratorClassification adminCounters;
 
@@ -26,7 +22,6 @@ public class MediaPolicyFacts {
     private final com.raxim.myscoutee.domain.events.api.EventMediaVisibility events;
     private final com.raxim.myscoutee.domain.content.api.ContentMediaVisibility content;
     private final com.raxim.myscoutee.domain.chat.api.ChatMediaVisibility chat;
-    private final FriendshipReads friendships;
     private final ChatPolicyFacts chats;
 
     public MediaPolicyFacts(
@@ -39,6 +34,7 @@ public class MediaPolicyFacts {
             com.raxim.myscoutee.domain.chat.api.ChatMediaVisibility chat,
             FriendshipReads friendships, ChatPolicyFacts chats,
             com.raxim.myscoutee.domain.campaigns.api.CampaignMediaVisibility campaignCatalog) {
+        super(friendships);
         this.campaignCatalog = campaignCatalog;
 
         this.accounts = accounts;
@@ -48,11 +44,10 @@ public class MediaPolicyFacts {
         this.events = events;
         this.content = content;
         this.chat = chat;
-        this.friendships = friendships;
         this.chats = chats;
     }
 
-    public boolean canRead(String viewer, String key) {
+    @Override public boolean canRead(String viewer, String key) {
         if (viewer == null || viewer.isBlank() || !MediaAccessPaths.validKey(key)) return false;
         if (MediaAccessPaths.isPublicKey(key)) return true;
         String[] parts = key.split("/");
@@ -117,37 +112,11 @@ public class MediaPolicyFacts {
         return adminCounters.isAdminUser(accounts.administratorCandidate(viewer));
     }
 
-    private boolean visible(String visibility, String owner, String viewer) {
-        if (viewer.equals(owner)) return true;
-        String value = visibility == null ? "" : visibility.trim().toLowerCase(Locale.ROOT);
-        return switch (value) {
-            case "", "public" -> true;
-            case "friends only" -> friendships.pairExists(owner, viewer);
-            default -> false;
-        };
-    }
-
     private boolean active(String status) {
         return "A".equals(status) || "active".equals(status);
     }
 
     private boolean contains(List<?> values, String viewer) {
         return values != null && values.contains(viewer);
-    }
-
-    private List<String> variantUrls(String key, boolean image) {
-        List<String> keys = new ArrayList<>(List.of(key));
-        if (image) {
-            String group = key.substring(0, key.lastIndexOf('/') + 1);
-            for (String name : List.of("original", "small.webp", "medium.webp", "large.webp")) keys.add(group + name);
-        }
-        List<String> urls = new ArrayList<>();
-        for (String value : keys) {
-            String encoded = UriUtils.encodeQueryParam(value, StandardCharsets.UTF_8);
-            for (String prefix : List.of("/api/media/private?key=", "/media/private?key=", "/media/public?key=", "/api/media/public?key=")) {
-                urls.add(prefix + encoded);
-            }
-        }
-        return urls;
     }
 }

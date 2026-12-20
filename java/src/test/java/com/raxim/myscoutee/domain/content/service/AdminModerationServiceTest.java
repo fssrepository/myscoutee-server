@@ -88,7 +88,7 @@ class AdminModerationServiceTest {
                 affinityRecomputeTaskService,
                 adminTelemetryService,
                 notificationOutboxService, null);
-        var statusWork = new com.raxim.myscoutee.domain.accounts.service.ProfileStatusWork(usersRepository,
+        var statusWork = new com.raxim.myscoutee.domain.accounts.service.ProfileStatusWork<>(usersRepository,
                 org.mockito.Mockito.mock(org.springframework.data.mongodb.core.MongoTemplate.class),
                 java.util.List.of(affinityRecomputeTaskService::enqueueAdminStatusChanged), null);
         org.springframework.test.util.ReflectionTestUtils.setField(statusWork, "supportMessages", chatService);

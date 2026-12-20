@@ -13,15 +13,15 @@ import com.raxim.myscoutee.domain.events.controller.ActivitiesEventsController;
 import com.raxim.myscoutee.domain.accounts.controller.AuthController;
 import com.raxim.myscoutee.domain.assets.controller.AssetsController;
 import com.raxim.myscoutee.domain.help.controller.HelpCenterController;
-import com.raxim.myscoutee.domain.chat.dto.ChatDtos.ChatMessageMutationRequestDto;
-import com.raxim.myscoutee.domain.chat.dto.ChatDtos.ChatPostMessageRequestDto;
+import com.raxim.myscoutee.domain.chat.dto.ConversationDtos.ChatMessageMutationRequestDto;
+import com.raxim.myscoutee.domain.chat.dto.ConversationDtos.ChatPostMessageRequestDto;
 import com.raxim.myscoutee.domain.chat.dto.ChatDtos.ChatSupportCaseMutationRequestDto;
 import com.raxim.myscoutee.domain.assets.dto.AssetsDtos.AssetDeleteRequestDto;
 import com.raxim.myscoutee.domain.assets.dto.AssetsDtos.AssetMakeManagerRequestDto;
 import com.raxim.myscoutee.domain.assets.dto.AssetsDtos.AssetReplaceRequestDto;
 import com.raxim.myscoutee.domain.media.controller.MediaController;
-import com.raxim.myscoutee.domain.accounts.dto.AuthDtos.UserDeleteRequestDto;
-import com.raxim.myscoutee.domain.accounts.dto.AuthDtos.UserDto;
+import com.raxim.myscoutee.domain.accounts.dto.AccountLifecycleDtos.UserDeleteRequestDto;
+import com.raxim.myscoutee.domain.accounts.api.AccountActions;
 import com.raxim.myscoutee.domain.events.dto.EventLeaderboardDtos.EventLeaderboardEntryUpsertRequestDto;
 import com.raxim.myscoutee.domain.events.dto.EventsDtos.EventActionRequestDto;
 import com.raxim.myscoutee.domain.feedback.dto.FeedbackDtos.FeedbackDetailDto;
@@ -41,10 +41,17 @@ class BoundaryPolicyAnnotationTest {
         assertMethodPolicy(
                 AuthController.class,
                 "saveProfile",
-                new Class<?>[] { UserDto.class },
+                new Class<?>[] { AccountActions.Profile.class },
                 AccessPolicyKeys.USER_PROFILE_EDIT,
                 "#request?.id()",
                 "#request?.id()");
+        assertMethodPolicy(
+                AuthController.class,
+                "saveProfileExt",
+                new Class<?>[] { AccountActions.ExtendedProfile.class },
+                AccessPolicyKeys.USER_PROFILE_EDIT,
+                "#request?.profile()?.id()",
+                "#request?.profile()?.id()");
         assertMethodPolicy(
                 AuthController.class,
                 "deleteUser",
@@ -282,7 +289,7 @@ class BoundaryPolicyAnnotationTest {
 
     private void assertMethodPolicy(Class<?> controllerClass, String methodName, Class<?>[] parameterTypes,
             String key, String subject, String resourceId, boolean optionalAuthentication) throws Exception {
-        Method method = controllerClass.getDeclaredMethod(methodName, parameterTypes);
+        Method method = controllerClass.getMethod(methodName, parameterTypes);
         assertPolicy(method.getAnnotation(RequiresPolicy.class), key, subject, resourceId, optionalAuthentication);
     }
 

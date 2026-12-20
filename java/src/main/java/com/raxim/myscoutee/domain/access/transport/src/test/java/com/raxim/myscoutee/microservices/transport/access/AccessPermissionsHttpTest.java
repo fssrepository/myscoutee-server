@@ -8,7 +8,7 @@ import java.time.*;
 import java.util.*;
 import java.util.concurrent.atomic.AtomicInteger;
 import com.raxim.myscoutee.common.config.mongo.*;
-import com.raxim.myscoutee.domain.access.api.AccessPermissions;
+import com.raxim.myscoutee.domain.access.api.ResourcePermissions;
 import com.raxim.myscoutee.domain.accounts.api.*;
 import com.raxim.myscoutee.microservices.bootstrap.ServiceSecurityConfiguration;
 import com.raxim.myscoutee.microservices.transport.security.ActorDelegation;
@@ -112,7 +112,7 @@ class AccessPermissionsHttpTest {
         assertEquals(503, failed.statusCode()); assertFalse(failed.body().contains("private"));
     }
     @Test void mediaCookieChecksItsReadPolicyWithoutAcquiringAccountAuthority() {
-        var owner = server.getBean(AccessPermissions.class);
+        var owner = server.getBean(ResourcePermissions.class);
         when(owner.can("media.read", "viewer", "viewer", "private/documents/owner/chat/file"))
                 .thenReturn(false);
         when(owner.can("media.read", "viewer", "viewer", "private/documents/viewer/chat/file"))
@@ -156,8 +156,8 @@ class AccessPermissionsHttpTest {
             "org.springframework.boot.data.mongodb.autoconfigure.DataMongoRepositoriesAutoConfiguration", "org.springframework.boot.security.autoconfigure.UserDetailsServiceAutoConfiguration"})
     @Import({com.raxim.myscoutee.common.config.JsonConfig.class, AccessPermissionsServerConfiguration.class, ServiceSecurityConfiguration.class})
     static class Fixture {
-        @Bean AccessPermissions permissions() {
-            var owner = mock(AccessPermissions.class);
+        @Bean ResourcePermissions permissions() {
+            var owner = mock(ResourcePermissions.class);
             when(owner.canCurrentActorEditAsset(any(), any())).thenAnswer(call -> {
                 calls.incrementAndGet();
                 if ("fail".equals(call.getArgument(1))) throw new IllegalStateException("private owner error");

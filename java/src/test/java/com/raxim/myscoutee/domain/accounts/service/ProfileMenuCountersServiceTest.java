@@ -56,7 +56,7 @@ class ProfileMenuCountersServiceTest {
 
     @Test
     void advancedBadgeCountsOnlyHiddenActivityAndClearsWithoutExtraReads() {
-        var counters = new ProfileMenuCountersService(users, new SelectedProfileService(users));
+        var counters = new ProfileMenuCountersService(users, new SelectedProfileService<>(users));
         var profile = user("member");
         profile.setActivities(mapper.readValue("""
                 {"game":2,"chats":7,"chat":{"event":5},"event":{"all":4,"invitations":3,"hosting":1},
@@ -73,7 +73,7 @@ class ProfileMenuCountersServiceTest {
 
     @Test
     void advancedBadgeIncludesHiddenGroupFeedAndFollowingBadgesFromTheSameSnapshot() {
-        var counters = new ProfileMenuCountersService(users, new SelectedProfileService(users));
+        var counters = new ProfileMenuCountersService(users, new SelectedProfileService<>(users));
         var member = user("member");
         member.setMenuCounters(java.util.Map.of("groups_hosting", 2, "groups_participation", 3, "groups_pending", 9));
         member.setFollowing(new Users.FollowingRecord(List.of(), 4, null));
@@ -84,7 +84,7 @@ class ProfileMenuCountersServiceTest {
 
     @Test
     void missingProfileReturnsTheExistingEmptyCounterShape() {
-        var counters = new ProfileMenuCountersService(users, new SelectedProfileService(users));
+        var counters = new ProfileMenuCountersService(users, new SelectedProfileService<>(users));
         assertThat(counters.queryMenuCounters("absent")).isEqualTo(AccountCounterMapper.emptyMenuCounters());
         verify(users).findByUserId("absent");
         verifyNoMoreInteractions(users);
@@ -92,7 +92,7 @@ class ProfileMenuCountersServiceTest {
 
     @Test
     void moduleCountersMergeStoredAccountAndProfileValuesWithoutAnOwnerCall() {
-        var counters = new ProfileMenuCountersService(users, new SelectedProfileService(users));
+        var counters = new ProfileMenuCountersService(users, new SelectedProfileService<>(users));
         var account = user("account"); account.setMenuCounters(java.util.Map.of("communityCases", 12, "otherModule", 7));
         var profile = user("profile"); profile.setMenuCounters(java.util.Map.of("campaignsPublished", 3));
         assertThat(counters.buildMenuCounters(profile, account).menuCounters())
@@ -115,7 +115,7 @@ class ProfileMenuCountersServiceTest {
 
     @Test
     void moduleCountersAreReadFromTheProfileWithoutAProductOwner() {
-        var counters = new ProfileMenuCountersService(users, new SelectedProfileService(users));
+        var counters = new ProfileMenuCountersService(users, new SelectedProfileService<>(users));
         var profile = user("work-profile"); profile.setWorkspaceGroupId("work");
         profile.setMenuCounters(java.util.Map.of("campaignsPublished", 3, "campaignsDrafts", 2, "campaignsTrash", 0));
         assertThat(counters.buildMenuCounters(profile, profile).menuCounters()).containsAllEntriesOf(profile.getMenuCounters()).containsEntry("datingAdvanced", 0);

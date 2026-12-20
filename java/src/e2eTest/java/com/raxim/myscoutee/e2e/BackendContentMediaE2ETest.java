@@ -62,7 +62,7 @@ import com.raxim.myscoutee.domain.content.document.ShareToken;
 import com.raxim.myscoutee.domain.content.document.UserFeedbackSubmission;
 import com.raxim.myscoutee.domain.content.document.UserReportSubmission;
 import com.raxim.myscoutee.domain.accounts.document.Users;
-import com.raxim.myscoutee.common.dto.SharedDtos.LocationCoordinatesDto;
+import com.raxim.myscoutee.common.dto.LocationCoordinatesDto;
 import com.raxim.myscoutee.domain.media.service.MediaObjectStoreClient;
 
 import de.flapdoodle.embed.mongo.commands.ServerAddress;

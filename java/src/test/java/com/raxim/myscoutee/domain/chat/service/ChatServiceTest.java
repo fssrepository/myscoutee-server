@@ -130,9 +130,9 @@ class ChatServiceTest {
                 adminMenuCounterService,
                 accessControlService,
                 new ChatMapper(),
-                new ChatMessageMapper(profileDirectory()), null, null, null);
+                new ChatMessageMapper(profileDirectory(), java.util.Optional.of(new com.raxim.myscoutee.domain.chat.mapper.RoomMessageText())), null, null, null);
         support = new SupportConversationService(service, chatsRepository, chatMessagesRepository,
-                supportCaseCounters, new ChatMessageMapper(profileDirectory()), chatPushNotificationService,
+                supportCaseCounters, new ChatMessageMapper(profileDirectory(), java.util.Optional.of(new com.raxim.myscoutee.domain.chat.mapper.RoomMessageText())), chatPushNotificationService,
                 accessControlService, adminTelemetryService);
         org.springframework.test.util.ReflectionTestUtils.setField(service, "accountDevices", new com.raxim.myscoutee.domain.accounts.service.AccountDeviceService(usersRepository));
         org.springframework.test.util.ReflectionTestUtils.setField(service, "chatCounters", new com.raxim.myscoutee.domain.accounts.service.AccountChatCounterService(mongoTemplate));
@@ -169,9 +169,9 @@ class ChatServiceTest {
                     () -> org.mockito.Mockito.mock(com.raxim.myscoutee.domain.administration.api.OperationalTelemetry.class));
             context.registerBean(com.raxim.myscoutee.domain.administration.api.AdministratorClassification.class,
                     () -> org.mockito.Mockito.mock(com.raxim.myscoutee.domain.administration.api.AdministratorClassification.class));
-            context.registerBean(com.raxim.myscoutee.domain.access.api.AccessPermissions.class,
+            context.registerBean(com.raxim.myscoutee.domain.access.api.ResourcePermissions.class,
                     () -> {
-                        var permissions = org.mockito.Mockito.mock(com.raxim.myscoutee.domain.access.api.AccessPermissions.class);
+                        var permissions = org.mockito.Mockito.mock(com.raxim.myscoutee.domain.access.api.ResourcePermissions.class);
                         when(permissions.resolveChatActorUserId(any(), any())).thenAnswer(call -> call.getArgument(1));
                         return permissions;
                     });

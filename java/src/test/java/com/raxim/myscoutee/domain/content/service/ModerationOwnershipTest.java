@@ -21,7 +21,7 @@ import com.raxim.myscoutee.domain.assets.service.AssetModerationProjectionServic
 class ModerationOwnershipTest {
     @Test void profileBlockRetryRetainsOriginalStatusAndUnblockRestoresIt() {
         var users = mock(UsersRepository.class); var service = new ProfileModerationService(users,
-                new com.raxim.myscoutee.domain.accounts.service.ProfileStatusWork(users, mock(MongoTemplate.class),
+                new com.raxim.myscoutee.domain.accounts.service.ProfileStatusWork<>(users, mock(MongoTemplate.class),
                         java.util.List.of(mock(com.raxim.myscoutee.domain.accounts.api.ProfileStatusObserver.class)), null));
         var user = new Users(); user.setUserId("profile"); user.setProfileStatus("inactive");
         when(users.findByUserId("profile")).thenReturn(Optional.of(user));

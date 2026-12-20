@@ -2,24 +2,21 @@ package com.raxim.myscoutee.domain.administration.service;
 
 import java.util.List;
 import org.springframework.http.HttpStatus;
-import org.springframework.security.core.Authentication;
-import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
 import org.springframework.web.server.ResponseStatusException;
 import com.raxim.myscoutee.common.config.mongo.MongoSessionMode;
 import com.raxim.myscoutee.common.config.mongo.MongoSessionModeContext;
-import com.raxim.myscoutee.domain.accounts.api.AuthenticatedActor;
 import com.raxim.myscoutee.domain.accounts.api.ProfileSummaries;
 import com.raxim.myscoutee.domain.accounts.api.ProfileSummary;
 import com.raxim.myscoutee.domain.administration.api.AdministrativeActors;
-import com.raxim.myscoutee.domain.administration.dto.AdminDtos.AdminUserDto;
+import com.raxim.myscoutee.domain.administration.dto.AdminUserDto;
 import com.raxim.myscoutee.domain.platform.api.AdministratorSettings;
 import com.raxim.myscoutee.domain.platform.api.AuthenticationMode;
 
 /** Administrator identity and selected base profile, independent of moderation data. */
 @Service
-public class AdministrativeActorService implements AdministrativeActors {
+public class AdministrativeActorService extends AdministratorProfiles implements AdministrativeActors {
     private static final List<AdminUserDto> DEMO_ADMINS = List.of(
             new AdminUserDto("admin-demo-ava", "Ava Moderation", "AM", "admin1@myscoutee.local",
                     "Moderation workspace", "Reviews reports, feedback, and support chats.", List.of()),
@@ -27,14 +24,11 @@ public class AdministrativeActorService implements AdministrativeActors {
                     "Moderation workspace", "Reviews reports, feedback, and support chats.", List.of()));
 
     private final AuthenticationMode configProperties;
-    private final ProfileSummaries usersRepository;
-    private final AdministratorSettings appSettingsService;
 
     public AdministrativeActorService(AuthenticationMode configProperties, ProfileSummaries usersRepository,
             AdministratorSettings appSettingsService) {
+        super(usersRepository, appSettingsService);
         this.configProperties = configProperties;
-        this.usersRepository = usersRepository;
-        this.appSettingsService = appSettingsService;
     }
 
     @Override
@@ -74,52 +68,4 @@ public class AdministrativeActorService implements AdministrativeActors {
         return usersRepository.findByUserId(actor.id()).map(ProfileSummary::getWorkspaceGroupId).orElse(null);
     }
 
-    private AdminUserDto resolveFirebaseAdmin() {
-        Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
-        Object principal = authentication == null ? null : authentication.getPrincipal();
-        String email = principal instanceof AuthenticatedActor firebasePrincipal
-                ? normalize(firebasePrincipal.getEmail())
-                : normalize(authentication == null ? null : authentication.getName());
-        if (!appSettingsService.isAdminEmail(email)) {
-            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Admin access is restricted.");
-        }
-        return withStoredAdminProfile(new AdminUserDto(
-                email,
-                email,
-                initialsForEmail(email),
-                email,
-                "Moderation workspace",
-                "Reviews reports, feedback, and support chats.",
-                List.of()));
-    }
-
-    private AdminUserDto withStoredAdminProfile(AdminUserDto admin) {
-        ProfileSummary user = usersRepository.findByUserId(admin.id()).orElse(null);
-        if (user == null) {
-            return admin;
-        }
-        String name = text(user.getName(), admin.name());
-        String initials = text(user.getInitials(), admin.initials());
-        String headline = text(user.getHeadline(), admin.headline());
-        String about = text(user.getAbout(), admin.about());
-        List<String> images = user.getImages() == null
-                ? admin.images()
-                : user.getImages().stream()
-                        .map(this::normalize)
-                        .filter(StringUtils::hasText)
-                        .toList();
-        return new AdminUserDto(admin.id(), name, initials, admin.email(), headline, about, images);
-    }
-
-    private String normalize(String value) { return value == null ? "" : value.trim(); }
-    private String text(String value, String fallback) { return StringUtils.hasText(normalize(value)) ? normalize(value) : fallback; }
-    private String initialsForEmail(String email) {
-        String[] parts = normalize(email).split("@")[0].split("[.\\-_\\s]+");
-        StringBuilder out = new StringBuilder();
-        for (String part : parts) {
-            if (!part.isBlank()) out.append(Character.toUpperCase(part.charAt(0)));
-            if (out.length() >= 2) break;
-        }
-        return out.length() == 0 ? "AD" : out.toString();
-    }
 }

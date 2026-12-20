@@ -19,7 +19,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.web.server.ResponseStatusException;
 import com.raxim.myscoutee.domain.content.dto.ContentModerationDtos.*;
-import com.raxim.myscoutee.domain.administration.dto.AdminDtos.AdminUserDto;
+import com.raxim.myscoutee.domain.administration.dto.AdminUserDto;
 import com.raxim.myscoutee.domain.content.repository.ContentModerationRepository;
 import static com.raxim.myscoutee.domain.content.dto.ContentModerationDtos.*;
 

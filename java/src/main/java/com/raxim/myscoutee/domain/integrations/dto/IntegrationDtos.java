@@ -1,30 +1,11 @@
 package com.raxim.myscoutee.domain.integrations.dto;
 
 import java.util.List;
-import com.raxim.myscoutee.domain.integrations.dto.IntegrationAccess;
+import com.raxim.myscoutee.domain.integrations.dto.IntegrationClientDtos.IntegrationTokenDto;
 import com.raxim.myscoutee.common.dto.SharedDtos.MingleConfigurationDto;
 
 public final class IntegrationDtos {
     private IntegrationDtos() {
-    }
-
-    public record IntegrationTokenDto(
-            String id,
-            String name,
-            String prefix,
-            String createdAt,
-            String expiresAt,
-            String claimedAt,
-            String claimedAddress,
-            String lastUsedAt,
-            IntegrationAccess.Mode accessMode) {
-        public IntegrationTokenDto(String id, String name, String prefix, String createdAt, String expiresAt,
-                String claimedAt, String claimedAddress, String lastUsedAt) {
-            this(id, name, prefix, createdAt, expiresAt, claimedAt, claimedAddress, lastUsedAt, IntegrationAccess.Mode.WRITE);
-        }
-        public IntegrationTokenDto withAccess(IntegrationAccess.Mode mode) {
-            return new IntegrationTokenDto(id, name, prefix, createdAt, expiresAt, claimedAt, claimedAddress, lastUsedAt, mode);
-        }
     }
 
     public record IntegrationSettingsDto(
@@ -46,10 +27,6 @@ public final class IntegrationDtos {
         }
     }
 
-    public record IntegrationClientAccessDto(String id, IntegrationAccess.Mode accessMode) { }
-    public record IntegrationSettingsUpdateDto(long accessRevision, IntegrationAccess.Mode mcpAccess,
-            List<IntegrationClientAccessDto> clients) { }
-
     public record AffiliateCurrencyRevenueDto(double gross, double refunded, double net) { }
     public record AffiliateRevenueDto(java.util.Map<String, AffiliateCurrencyRevenueDto> currencies,
             long purchases, long eventBookings,
@@ -66,34 +43,6 @@ public final class IntegrationDtos {
             @com.fasterxml.jackson.annotation.JsonSetter(nulls = com.fasterxml.jackson.annotation.Nulls.FAIL) long registered,
             @com.fasterxml.jackson.annotation.JsonProperty(required = true)
             @com.fasterxml.jackson.annotation.JsonSetter(nulls = com.fasterxml.jackson.annotation.Nulls.FAIL) long imported) { }
-
-    public record IntegrationTokenCreateRequestDto(
-            String name,
-            Integer expiresInDays) {
-    }
-
-    public record IntegrationTokenCreatedDto(
-            IntegrationTokenDto token,
-            String value) {
-    }
-
-    public record IntegrationConnectDto(
-            Boolean connected,
-            Integer maxBatchSize,
-            String profileId,
-            String profileName,
-            String groupId,
-            String groupName,
-            List<String> operations,
-            List<IntegrationGroupScopeDto> inviteGroups,
-            IntegrationAccess.Mode accessMode) {
-        public IntegrationConnectDto(Boolean connected, Integer maxBatchSize, String profileId, String profileName,
-                String groupId, String groupName, List<String> operations, List<IntegrationGroupScopeDto> inviteGroups) {
-            this(connected, maxBatchSize, profileId, profileName, groupId, groupName, operations, inviteGroups, IntegrationAccess.Mode.WRITE);
-        }
-    }
-
-    public record IntegrationGroupScopeDto(String id, String name) { }
 
     public record IntegrationWatchRequestDto(
             String callbackUrl,

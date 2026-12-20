@@ -1,6 +1,7 @@
 package com.raxim.myscoutee.domain.access.security;
 
 import java.util.List;
+import com.raxim.myscoutee.domain.access.api.ResourcePermissions;
 
 import com.raxim.myscoutee.domain.access.security.condition.AcceptedParticipationCondition;
 import com.raxim.myscoutee.domain.access.security.condition.ActorCanAccessChatCondition;
@@ -23,8 +24,12 @@ public final class AccessPolicyTestSupport {
     private AccessPolicyTestSupport() {
     }
 
-    public static AccessPolicyConditionRegistry conditionRegistry() {
-        return new AccessPolicyConditionRegistry(List.of(
+    public static AccessPolicyConditionRegistry<ResourcePermissions> conditionRegistry() {
+        return new AccessPolicyConditionRegistry<>(conditions());
+    }
+
+    public static List<AccessPolicyCondition<? super ResourcePermissions>> conditions() {
+        return List.of(
                 new ActorMatchesSubjectCondition(),
                 new ActorDiffersFromSubjectCondition(),
                 new NoExplicitDenyCondition(),
@@ -40,6 +45,6 @@ public final class AccessPolicyTestSupport {
                 new ActorCanManageAssetCondition(),
                 new ActorCanTakeOverAssetCondition(),
                 new ActorCanReadMediaCondition(org.mockito.Mockito.mock(MediaPolicyFacts.class)),
-                new SubjectIsNotProtectedMemberCondition()));
+                new SubjectIsNotProtectedMemberCondition());
     }
 }

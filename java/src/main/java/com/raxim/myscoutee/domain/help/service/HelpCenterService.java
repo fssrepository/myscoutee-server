@@ -4,7 +4,6 @@ import com.raxim.myscoutee.domain.administration.api.OperationalTelemetry;
 import com.raxim.myscoutee.domain.administration.api.AdministrativeActors;
 import com.raxim.myscoutee.domain.platform.api.AdministratorSettings;
 import com.raxim.myscoutee.domain.platform.api.JobGroupContext;
-
 import java.time.Instant;
 import org.bson.types.ObjectId;
 import java.util.ArrayList;
@@ -13,34 +12,22 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
-
 import org.jsoup.Jsoup;
 import org.jsoup.safety.Safelist;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.http.HttpStatus;
-import org.springframework.security.core.Authentication;
-import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
 import org.springframework.web.server.ResponseStatusException;
-
-import com.raxim.myscoutee.domain.accounts.api.AuthenticatedActor;
-import com.raxim.myscoutee.common.config.mongo.MongoSessionMode;
-import com.raxim.myscoutee.common.config.mongo.MongoSessionModeContext;
 import com.raxim.myscoutee.domain.platform.api.AuthenticationMode;
 import com.raxim.myscoutee.domain.help.document.HelpCenterAuditEntry;
-import com.raxim.myscoutee.domain.help.document.HelpCenterGuideField;
 import com.raxim.myscoutee.domain.help.document.HelpCenterRevision;
 import com.raxim.myscoutee.domain.help.document.HelpCenterRevision.HelpCenterSection;
-import com.raxim.myscoutee.domain.help.dto.HelpCenterDtos.HelpCenterAdminActionRequestDto;
+import com.raxim.myscoutee.domain.help.dto.HelpCenterAdminDtos.HelpCenterAdminActionRequestDto;
 import com.raxim.myscoutee.domain.help.dto.HelpCenterDtos.HelpCenterAuditEntryDto;
-import com.raxim.myscoutee.domain.help.dto.HelpCenterDtos.HelpCenterGuideFieldDto;
-import com.raxim.myscoutee.domain.help.dto.HelpCenterDtos.HelpCenterRevisionDto;
-import com.raxim.myscoutee.domain.help.dto.HelpCenterDtos.HelpCenterRevisionSaveRequestDto;
+import com.raxim.myscoutee.domain.help.dto.HelpCenterAdminDtos.HelpCenterRevisionSaveRequestDto;
 import com.raxim.myscoutee.domain.help.dto.HelpCenterDtos.HelpCenterSectionDto;
 import com.raxim.myscoutee.domain.help.dto.HelpCenterDtos.HelpCenterStateDto;
-import com.raxim.myscoutee.domain.help.dto.PrivacyConsentDtos.PrivacyConsentDto;
-import com.raxim.myscoutee.domain.help.dto.PrivacyConsentDtos.PrivacyConsentSaveRequestDto;
 import com.raxim.myscoutee.domain.help.repository.HelpCenterAuditRepository;
 import com.raxim.myscoutee.domain.help.repository.HelpCenterGuideFieldsRepository;
 import com.raxim.myscoutee.domain.help.repository.HelpCenterRevisionsRepository;
@@ -48,13 +35,8 @@ import com.raxim.myscoutee.domain.accounts.api.AccountConsents;
 import com.raxim.myscoutee.domain.access.api.ConsentAuthorization;
 
 @Service
-public class HelpCenterService implements com.raxim.myscoutee.domain.help.api.HelpCenter {
+public class HelpCenterService extends HelpCenterContent implements com.raxim.myscoutee.domain.help.api.HelpCenter {
     private final AdministrativeActors adminModerationService;
-    private static final String DOCUMENT_HELP = "help";
-    private static final String DOCUMENT_PRIVACY = "privacy";
-    private static final String DOCUMENT_TERMS = "terms";
-    private static final String DOCUMENT_EXPLANATION = "explanation";
-    private static final String DEFAULT_LANG = "en";
     private static final int REVISION_SAVE_MAX_ATTEMPTS = 5;
     private static final Safelist HELP_HTML_SAFELIST = Safelist.relaxed()
             .addTags("section", "article", "figure", "figcaption", "h3", "h4")
@@ -66,10 +48,7 @@ public class HelpCenterService implements com.raxim.myscoutee.domain.help.api.He
             .preserveRelativeLinks(true);
 
     private final AuthenticationMode configProperties;
-    private final HelpCenterRevisionsRepository revisionsRepository;
     private final HelpCenterAuditRepository auditRepository;
-    private final HelpCenterGuideFieldsRepository guideFieldsRepository;
-    private final PrivacyConsentService consents;
     private final OperationalTelemetry adminTelemetryService;
     private final AdministratorSettings appSettingsService;
     private final org.springframework.context.MessageSource messages;
@@ -84,32 +63,14 @@ public class HelpCenterService implements com.raxim.myscoutee.domain.help.api.He
             AdministratorSettings appSettingsService,
             ConsentAuthorization accessControlService,
             AdministrativeActors adminModerationService, org.springframework.context.MessageSource messages) {
+        super(revisionsRepository, guideFieldsRepository, accountConsents, accessControlService);
         this.messages = messages;
         this.adminModerationService = adminModerationService;
 
         this.configProperties = configProperties;
-        this.revisionsRepository = revisionsRepository;
         this.auditRepository = auditRepository;
-        this.guideFieldsRepository = guideFieldsRepository;
-        this.consents = new PrivacyConsentService(accountConsents, accessControlService, revisionsRepository::findById);
         this.adminTelemetryService = adminTelemetryService;
         this.appSettingsService = appSettingsService;
-    }
-
-    public HelpCenterStateDto activeState() {
-        return activeState(DOCUMENT_HELP);
-    }
-
-    public HelpCenterStateDto activeState(String documentType) {
-        return activeState(documentType, DEFAULT_LANG);
-    }
-
-    public HelpCenterStateDto activeState(String documentType, String lang) {
-        return activeState(documentType, lang, DEFAULT_LANG);
-    }
-
-    public HelpCenterStateDto activeState(String documentType, String lang, String acceptLanguage) {
-        return activeState(documentType, lang, acceptLanguage, null);
     }
 
     public HelpCenterStateDto activeState(String documentType, String lang, String acceptLanguage, String contextKey, String baseGroupId) {
@@ -317,14 +278,6 @@ public class HelpCenterService implements com.raxim.myscoutee.domain.help.api.He
         return fullState(kind, language, targetContext);
     }
 
-    public PrivacyConsentDto privacyConsent(String userId, String revisionId, Integer revisionVersion) {
-        return consents.privacyConsent(userId, revisionId, revisionVersion);
-    }
-
-    public PrivacyConsentDto savePrivacyConsent(PrivacyConsentSaveRequestDto request) {
-        return consents.savePrivacyConsent(request);
-    }
-
     private void ensureEditableRevision(HelpCenterRevision revision) {
         if (revision.getIsSystem()) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "System content is not editable.");
@@ -362,24 +315,6 @@ public class HelpCenterService implements com.raxim.myscoutee.domain.help.api.He
                 auditTrail.stream().map(this::toAuditDto).toList(),
                 List.of(),
                 guideFields(kind, context));
-    }
-
-    private List<HelpCenterGuideFieldDto> guideFields(String kind, String contextKey) {
-        if (!DOCUMENT_EXPLANATION.equals(kind) || !StringUtils.hasText(contextKey)) {
-            return List.of();
-        }
-        return guideFieldsRepository.findAllByScreenKeyOrderByOrderAsc(contextKey).stream()
-                .map(this::toGuideFieldDto)
-                .toList();
-    }
-
-    private HelpCenterGuideFieldDto toGuideFieldDto(HelpCenterGuideField field) {
-        return new HelpCenterGuideFieldDto(
-                field.getId(),
-                field.getScreenKey(),
-                field.getGroup(),
-                field.getI18nKey(),
-                field.getOrder());
     }
 
     private List<HelpCenterSection> normalizeSections(List<HelpCenterSectionDto> sections, String kind) {
@@ -436,100 +371,6 @@ public class HelpCenterService implements com.raxim.myscoutee.domain.help.api.He
         return Jsoup.clean(normalized, HELP_HTML_SAFELIST);
     }
 
-    private HelpCenterRevisionDto toRevisionDto(HelpCenterRevision revision) {
-        String kind = revisionKind(revision);
-        String language = revisionLang(revision);
-        return new HelpCenterRevisionDto(
-                revision.getId(),
-                kind,
-                revisionContext(revision),
-                language,
-                languageLabel(language),
-                revision.getVersion(),
-                text(revision.getTitle(), defaultTitle(kind, revision.getVersion(), language)),
-                normalize(revision.getSummary()),
-                normalize(revision.getDescription()),
-                headerColor(revision.getHeaderColor()),
-                DOCUMENT_EXPLANATION.equals(kind) && "tour".equals(revision.getPresentation()) ? "tour" : "document",
-                revision.getSections() == null
-                        ? List.of()
-                        : revision.getSections().stream().map(section -> toSectionDto(section, kind)).toList(),
-                Boolean.TRUE.equals(revision.getActive()),
-                normalize(revision.getCreatedDate()),
-                normalize(revision.getCreatedUser()),
-                normalize(revision.getUpdatedDate()),
-                normalize(revision.getUpdatedUser()),
-                revision.getIsSystem());
-    }
-
-    private HelpCenterSectionDto toSectionDto(HelpCenterSection section, String kind) {
-        return new HelpCenterSectionDto(
-                normalize(section.getId()),
-                text(section.getIcon(), defaultSectionIcon(kind)),
-                text(section.getTitle(), documentLabel(kind) + " section"),
-                normalize(section.getBlurb()),
-                normalize(section.getContentHtml()),
-                normalizeImageUrls(section.getImageUrls()),
-                normalizePanelSpan(section.getPanelSpan(), section.getId()),
-                DOCUMENT_PRIVACY.equals(kind) && Boolean.TRUE.equals(section.getOptional()),
-                DOCUMENT_EXPLANATION.equals(kind) ? normalize(section.getGuideStepId()) : null);
-    }
-
-    private String normalizePanelSpan(String panelSpan, String sectionId) {
-        String normalized = normalize(panelSpan).toLowerCase(Locale.ROOT);
-        if ("span-1".equals(normalized) || "compact".equals(normalized) || "single".equals(normalized) || "one".equals(normalized) || "1".equals(normalized)) {
-            return "span-1";
-        }
-        if ("span-2".equals(normalized) || "wide".equals(normalized) || "double".equals(normalized) || "two".equals(normalized) || "2".equals(normalized)) {
-            return "span-2";
-        }
-        if ("span-3".equals(normalized) || "full".equals(normalized) || "row".equals(normalized) || "all".equals(normalized) || "3".equals(normalized)) {
-            return "span-3";
-        }
-        return defaultPanelSpan(sectionId);
-    }
-
-    private String defaultPanelSpan(String sectionId) {
-        String id = normalize(sectionId);
-        if ("affinity-network".equals(id)
-                || "activity-event-entry".equals(id)
-                || "activity-event-actions".equals(id)
-                || "activity-event-hosting".equals(id)
-                || "activity-chat-message-window".equals(id)
-                || "contacts-list".equals(id)
-                || "contacts-card".equals(id)
-                || "contacts-private-methods".equals(id)
-                || "assets-entry".equals(id)
-                || "assets-card".equals(id)
-                || "assets-editor".equals(id)
-                || "assets-requests".equals(id)
-                || "assets-scope".equals(id)
-                || "event-editor-main".equals(id)
-                || "event-editor-subevents".equals(id)) {
-            return "span-2";
-        }
-        return "span-1";
-    }
-
-    private List<String> normalizeImageUrls(List<String> imageUrls) {
-        if (imageUrls == null || imageUrls.isEmpty()) {
-            return List.of();
-        }
-        List<String> normalized = new ArrayList<>();
-        Set<String> seen = new LinkedHashSet<>();
-        for (String imageUrl : imageUrls) {
-            String value = normalize(imageUrl);
-            if (!StringUtils.hasText(value) || !seen.add(value)) {
-                continue;
-            }
-            normalized.add(value);
-            if (normalized.size() >= 8) {
-                break;
-            }
-        }
-        return normalized;
-    }
-
     private HelpCenterAuditEntryDto toAuditDto(HelpCenterAuditEntry entry) {
         String language = auditLang(entry);
         return new HelpCenterAuditEntryDto(
@@ -565,92 +406,16 @@ public class HelpCenterService implements com.raxim.myscoutee.domain.help.api.He
         auditRepository.save(entry);
     }
 
-    private List<HelpCenterRevision> revisionsForKind(List<HelpCenterRevision> revisions, String kind, String lang, String contextKey) {
-        String language = contentLang(lang);
-        String context = contextKey(kind, contextKey, false);
-        boolean filterByContext = DOCUMENT_EXPLANATION.equals(kind) && StringUtils.hasText(context);
-        return revisions.stream()
-                .filter(revision -> kind.equals(revisionKind(revision)))
-                .filter(revision -> language.equals(revisionLang(revision)))
-                .filter(revision -> !filterByContext || context.equals(revisionContext(revision)))
-                .peek(revision -> revision.setDocumentType(kind))
-                .peek(revision -> {
-                    revision.setLang(language);
-                    revision.setContextKey(revisionContext(revision));
-                    revision.setLanguageLabel(languageLabel(language));
-                })
-                .toList();
-    }
-
-    private String revisionContext(HelpCenterRevision revision) {
-        return contextKey(revisionKind(revision), revision == null ? null : revision.getContextKey(), false);
-    }
-
-    private String contextKey(String kind, String contextKey, boolean required) {
-        if (!DOCUMENT_EXPLANATION.equals(kind)) {
-            return "";
-        }
-        String normalized = normalize(contextKey);
-        if (!StringUtils.hasText(normalized) && !required) {
-            return "";
-        }
-        if (!StringUtils.hasText(normalized)) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Explanation context is required.");
-        }
-        if (required && !guideFieldsRepository.existsByScreenKey(normalized)) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Unknown explanation context.");
-        }
-        return normalized;
-    }
-
-    private String revisionKind(HelpCenterRevision revision) {
-        return documentKind(revision == null ? null : revision.getDocumentType());
-    }
-
     private String auditKind(HelpCenterAuditEntry entry) {
         return documentKind(entry == null ? null : entry.getDocumentType());
-    }
-
-    private String revisionLang(HelpCenterRevision revision) {
-        return contentLang(revision == null ? null : revision.getLang());
     }
 
     private String auditLang(HelpCenterAuditEntry entry) {
         return contentLang(entry == null ? null : entry.getLang());
     }
 
-    private String documentKind(String documentType) {
-        String normalized = normalize(documentType).toLowerCase(Locale.ROOT);
-        if (DOCUMENT_PRIVACY.equals(normalized)) {
-            return DOCUMENT_PRIVACY;
-        }
-        if (DOCUMENT_TERMS.equals(normalized)) {
-            return DOCUMENT_TERMS;
-        }
-        if (DOCUMENT_EXPLANATION.equals(normalized)) {
-            return DOCUMENT_EXPLANATION;
-        }
-        return DOCUMENT_HELP;
-    }
-
-    private String defaultTitle(String kind, Integer version, String lang) {
-        if (DOCUMENT_PRIVACY.equals(kind)) {
-            return "Privacy revision v" + version;
-        }
-        if (DOCUMENT_TERMS.equals(kind)) {
-            return "Terms revision v" + version;
-        }
-        if (DOCUMENT_EXPLANATION.equals(kind)) {
-            return "Explanation revision v" + version;
-        }
-        return "Help revision v" + version;
-    }
-
-    private String contentLang(String value) {
-        return text(supportedContentLang(value), DEFAULT_LANG);
-    }
-
-    private String supportedContentLang(String value) {
+    @Override
+    String supportedContentLang(String value) {
         return com.raxim.myscoutee.domain.localization.api.ContentLanguages.supported(value, java.util.Locale.ROOT);
     }
 
@@ -659,41 +424,9 @@ public class HelpCenterService implements com.raxim.myscoutee.domain.help.api.He
                 explicitLang, acceptLanguage, java.util.Locale.ROOT, DEFAULT_LANG);
     }
 
-    private String languageLabel(String lang) {
+    @Override
+    String languageLabel(String lang) {
         return com.raxim.myscoutee.domain.localization.api.ContentLanguages.label(contentLang(lang));
-    }
-
-    private String headerColor(String value) {
-        return switch (normalize(value)) {
-            case "blue", "green", "rose", "violet", "slate" -> normalize(value);
-            default -> "amber";
-        };
-    }
-
-    private String defaultSectionIcon(String kind) {
-        if (DOCUMENT_PRIVACY.equals(kind)) {
-            return "policy";
-        }
-        if (DOCUMENT_TERMS.equals(kind)) {
-            return "rule";
-        }
-        if (DOCUMENT_EXPLANATION.equals(kind)) {
-            return "tips_and_updates";
-        }
-        return "help_outline";
-    }
-
-    private String documentLabel(String kind) {
-        if (DOCUMENT_PRIVACY.equals(kind)) {
-            return "Privacy";
-        }
-        if (DOCUMENT_TERMS.equals(kind)) {
-            return "Terms";
-        }
-        if (DOCUMENT_EXPLANATION.equals(kind)) {
-            return "Explanation";
-        }
-        return "Help";
     }
 
     private String contentScope(String kind, String groupId) {
@@ -713,15 +446,6 @@ public class HelpCenterService implements com.raxim.myscoutee.domain.help.api.He
         return normalized
                 .replaceAll("[^a-z0-9]+", "-")
                 .transform(edgeText -> org.springframework.util.StringUtils.trimLeadingCharacter(org.springframework.util.StringUtils.trimTrailingCharacter(edgeText, '-'), '-'));
-    }
-
-    private String text(String value, String fallback) {
-        String normalized = normalize(value);
-        return StringUtils.hasText(normalized) ? normalized : fallback;
-    }
-
-    private String normalize(String value) {
-        return value == null ? "" : value.trim();
     }
 
     private HelpCenterRevision requireEditableRevision(String revisionId, String kind) {

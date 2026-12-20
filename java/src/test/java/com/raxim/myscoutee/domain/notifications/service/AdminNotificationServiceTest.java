@@ -24,7 +24,7 @@ import com.raxim.myscoutee.domain.administration.dto.AdminDtos.AdminNotification
 import com.raxim.myscoutee.domain.administration.dto.AdminDtos.AdminNotificationTimingDto;
 import com.raxim.myscoutee.domain.administration.dto.AdminDtos.AdminParamFieldDto;
 import com.raxim.myscoutee.domain.administration.dto.AdminDtos.AdminParamOptionDto;
-import com.raxim.myscoutee.domain.administration.dto.AdminDtos.AdminUserDto;
+import com.raxim.myscoutee.domain.administration.dto.AdminUserDto;
 import com.raxim.myscoutee.domain.email.repository.EmailTemplatesRepository;
 import com.raxim.myscoutee.domain.email.repository.ScheduledMessageTasksRepository;
 import com.raxim.myscoutee.domain.email.document.ScheduledMessageTask;

@@ -47,7 +47,7 @@ class DeploymentPaymentCredentialResolverTest {
         when(repository.findById(DeploymentConfiguration.SINGLETON_ID))
                 .thenReturn(Optional.of(configuration));
         DeploymentPaymentCredentialResolver resolver =
-                new DeploymentPaymentCredentialResolver(new com.raxim.myscoutee.domain.platform.service.DeploymentSettingsService(repository),  crypto);
+                new DeploymentPaymentCredentialResolver(repository,  crypto);
 
         assertThat(resolver.resolve("stripe", "environment-stripe-token"))
                 .isEqualTo("operator-stripe-token");

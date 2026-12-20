@@ -1,6 +1,6 @@
 package com.raxim.myscoutee.domain.administration.api;
 
-import com.raxim.myscoutee.domain.administration.dto.AdminDtos.AdminUserDto;
+import com.raxim.myscoutee.domain.administration.dto.AdminUserDto;
 
 /** Existing authenticated administrator/workspace resolution; grants no moderation writes. */
 public interface AdministrativeActors {

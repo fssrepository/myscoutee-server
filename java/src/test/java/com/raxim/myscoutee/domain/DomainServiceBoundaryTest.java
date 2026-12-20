@@ -294,7 +294,13 @@ class DomainServiceBoundaryTest {
     private Resource[] productionDomainClasses() throws Exception {
         // Anchor to production output, excluding test fixtures that deliberately construct repository mocks.
         String root = NotificationOutboxService.class.getProtectionDomain().getCodeSource().getLocation().toExternalForm();
-        return new PathMatchingResourcePatternResolver().getResources(root + DOMAIN + "**/*.class");
+        var resolver = new PathMatchingResourcePatternResolver();
+        var application = resolver.getResources(root + DOMAIN + "**/*.class");
+        // Localization moved entirely into the shared library. Inspect its compiled classes there.
+        var localization = resolver.getResources("classpath*:" + DOMAIN + "localization/**/*.class");
+        return java.util.stream.Stream.concat(java.util.Arrays.stream(application),
+                        java.util.Arrays.stream(localization).filter(resource -> !resource.getFilename().contains("Test")))
+                .distinct().toArray(Resource[]::new);
     }
 
     private String className(Resource resource) throws Exception {

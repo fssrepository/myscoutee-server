@@ -116,7 +116,7 @@ class NotificationOutboxWorkerServiceTest {
         NotificationOutboxWorkerService service = new NotificationOutboxWorkerService(
                 configProperties,
                 outboxRepository,
-                new AccountNotificationService(usersRepository, mongoTemplate),
+                new AccountNotificationService<>(usersRepository, mongoTemplate),
                 sessionRegistry,
                 mongoTemplate,
                 null,
@@ -255,7 +255,7 @@ class NotificationOutboxWorkerServiceTest {
         NotificationOutboxWorkerService service = new NotificationOutboxWorkerService(
                 configProperties,
                 outboxRepository,
-                new AccountNotificationService(usersRepository, mongoTemplate),
+                new AccountNotificationService<>(usersRepository, mongoTemplate),
                 sessionRegistry,
                 mongoTemplate,
                 null,

@@ -15,7 +15,7 @@ import org.springframework.data.mongodb.core.mapping.Document;
 
 import com.raxim.myscoutee.common.config.JsonConfig;
 import com.raxim.myscoutee.domain.platform.document.DeploymentConfiguration;
-import com.raxim.myscoutee.domain.platform.dto.OperatorConfigurationDtos.FirebaseUpdateDto;
+import com.raxim.myscoutee.domain.platform.dto.DeploymentDtos.FirebaseUpdateDto;
 import com.raxim.myscoutee.domain.platform.dto.OperatorConfigurationDtos.PaymentProviderDto;
 import com.raxim.myscoutee.domain.platform.dto.OperatorConfigurationDtos.PaymentUpdateDto;
 
@@ -29,7 +29,7 @@ class OperatorConfigurationMapperTest {
     @Test
     void configurationUsesOneVersionedDeploymentSingletonCollection() throws Exception {
         Document document = DeploymentConfiguration.class.getAnnotation(Document.class);
-        Field version = DeploymentConfiguration.class.getDeclaredField("version");
+        Field version = org.springframework.util.ReflectionUtils.findField(DeploymentConfiguration.class, "version");
 
         assertThat(document.collection()).isEqualTo("deploymentConfigurations");
         assertThat(version.getAnnotation(Version.class)).isNotNull();

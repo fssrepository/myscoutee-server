@@ -1,5 +1,7 @@
 package com.raxim.myscoutee.domain.chat.service;
 
+import static com.raxim.myscoutee.domain.chat.service.ChatRecordValues.*;
+
 import java.util.*;
 import org.springframework.util.StringUtils;
 import com.raxim.myscoutee.domain.chat.document.Chat;
@@ -12,36 +14,10 @@ final class ChatRecordContext {
     static final String CHAT_CHANNEL_GROUP_SUB_EVENT = "groupSubEvent";
     static final String CHAT_CHANNEL_SERVICE_EVENT = "serviceEvent";
     static final String CHAT_CHANNEL_GROUP_SUPPORT = "groupSupport";
-    static final String CHAT_CHANNEL_APP_SUPPORT = "appSupport";
-    static final String CHAT_CHANNEL_SUPPORT_CASE = "supportCase";
     static final String OWNER_TYPE_EVENT = "event";
     static final String OWNER_TYPE_SUB_EVENT = "subEvent";
     static final String OWNER_TYPE_GROUP = "group";
-    static final String MEMBER_STATUS_ACCEPTED = "accepted";
-    static final String MEMBER_STATUS_PENDING = "pending";
     static final String RUNTIME_STATUS_DELETED = "D";
-
-    static int normalizeCount(Integer value) {
-        return Math.max(0, value == null ? 0 : value);
-    }
-
-    static String normalizeId(String value) {
-        return value == null ? "" : value.trim();
-    }
-
-    static String safeText(String value) {
-        return value == null ? "" : value.trim();
-    }
-
-    static String firstNonBlank(String... values) {
-        for (String value : values == null ? new String[0] : values) {
-            String normalized = safeText(value);
-            if (StringUtils.hasText(normalized)) {
-                return normalized;
-            }
-        }
-        return "";
-    }
 
     static boolean supportsChatMetrics(String channelType) {
         return CHAT_CHANNEL_MAIN_EVENT.equals(channelType)
@@ -131,14 +107,6 @@ final class ChatRecordContext {
             }
         }
         return parts;
-    }
-
-    static int safePageTotal(long total) {
-        return total >= Integer.MAX_VALUE ? Integer.MAX_VALUE : Math.max(0, (int) total);
-    }
-
-    static int countValue(Integer value) {
-        return normalizeCount(value);
     }
 
     record ChatOwnerParts(

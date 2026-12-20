@@ -6,14 +6,6 @@ import java.util.Map;
 public final class AdminDtos {
     private AdminDtos() {}
 
-    public record AdminUserDto(
-            String id,
-            String name,
-            String initials,
-            String email,
-            String headline,
-            String about,
-            List<String> images) {}
     public record AdminActionRequestDto(String adminUserId, String message, String reportId) {}
     public record AdminReviewResolveRequestDto(String adminUserId, Boolean resolved) {}
     public record AdminParamsStateDto(

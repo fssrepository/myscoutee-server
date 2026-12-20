@@ -16,7 +16,6 @@ public final class RemoteOperationalTelemetry extends RemoteReadTransport implem
             Duration requestTimeout, ObjectMapper mapper, MeterRegistry metrics) {
         super(origin, token, allowHttp, connectTimeout, requestTimeout, mapper, metrics); this.mapper = mapper;
     }
-    private static final org.slf4j.Logger LOGGER = org.slf4j.LoggerFactory.getLogger(RemoteOperationalTelemetry.class);
     @Override public void signalProjectionInputs(ProjectionSignal signal) {
         var command = new OperationalTelemetryProtocol.Signal(signal);
         if (!OperationalTelemetryProtocol.valid(command)) throw new IllegalArgumentException("Projection inputs are required");
@@ -33,16 +32,9 @@ public final class RemoteOperationalTelemetry extends RemoteReadTransport implem
     }
     @Override public void record(String eventKey, String domain, String entityId, String actorUserId, long amount, java.util.Map<String, String> tags) {
         var command = new OperationalTelemetryProtocol.Command(OperationalTelemetryProtocol.Scope.current(), eventKey, domain, entityId, actorUserId, amount, tags);
-        if (!OperationalTelemetryProtocol.valid(command)) throw new IllegalArgumentException("Invalid operational telemetry command");
-        byte[] bytes = mapper.writeValueAsBytes(command);
-        if (bytes.length > OperationalTelemetryProtocol.MAX_REQUEST_BYTES) throw new IllegalArgumentException("Operational telemetry exceeds byte limit");
-        try {
-            exchange(OperationalTelemetryProtocol.PATH, bytes, new TypeReference<OperationalTelemetryProtocol.Receipt>() {},
-                    "operational-telemetry.record", OperationalTelemetryProtocol.MAX_RESPONSE_BYTES,
-                    value -> Boolean.TRUE.equals(value.handled()));
-        } catch (RemoteReadException unavailable) {
-            // Native telemetry is best effort. A lost acknowledgment is not retried or called durable delivery.
-            LOGGER.warn("Unable to enqueue remote admin telemetry event {}: {}", eventKey, unavailable.getClass().getSimpleName());
-        }
+        TelemetryCommands.record(command, mapper, bytes ->
+                exchange(OperationalTelemetryProtocol.PATH, bytes, new TypeReference<OperationalTelemetryProtocol.Receipt>() {},
+                        "operational-telemetry.record", OperationalTelemetryProtocol.MAX_RESPONSE_BYTES,
+                        value -> Boolean.TRUE.equals(value.handled())));
     }
 }

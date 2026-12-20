@@ -11,10 +11,10 @@ import com.raxim.myscoutee.domain.accounts.repository.UsersRepository;
 @Service
 public class ProfileMenuCountersService {
     private final UsersRepository usersRepository;
-    private final SelectedProfileService selectedProfile;
+    private final SelectedProfileService<Users> selectedProfile;
 
 
-    public ProfileMenuCountersService(UsersRepository usersRepository, SelectedProfileService selectedProfile) {
+    public ProfileMenuCountersService(UsersRepository usersRepository, SelectedProfileService<Users> selectedProfile) {
         this.usersRepository = usersRepository;
         this.selectedProfile = selectedProfile;
     }

@@ -22,7 +22,6 @@ import com.raxim.myscoutee.domain.content.mapper.PhotoFeedMapper;
 public class ContentModerationController {
     private final AdministrativeActors admins;
     private final com.raxim.myscoutee.domain.accounts.api.ProfileSummaries profiles;
-    private final com.raxim.myscoutee.domain.administration.api.AdministratorClassification classification;
     private final ContentModerationService moderation;
     private final MongoTemplate mongo;
     private final AssetModerationDetails assets;
@@ -30,11 +29,10 @@ public class ContentModerationController {
     private final Groups groups;
     public ContentModerationController(AdministrativeActors admins,
             com.raxim.myscoutee.domain.accounts.api.ProfileSummaries profiles,
-            com.raxim.myscoutee.domain.administration.api.AdministratorClassification classification,
             ContentModerationService moderation,
             MongoTemplate mongo, AssetModerationDetails assets, EventModeration events, Groups groups) {
         this.admins = admins; this.moderation = moderation; this.mongo = mongo; this.assets = assets; this.events = events;
-        this.groups = groups; this.profiles = profiles; this.classification = classification;
+        this.groups = groups; this.profiles = profiles;
     }
     @GetMapping public Page page(@PathVariable(required=false) String groupId, @RequestParam String adminUserId, @RequestParam(defaultValue="all") String category,
             @RequestParam(defaultValue="under-review") String status, @RequestParam(required=false) String cursor,
@@ -68,14 +66,14 @@ public class ContentModerationController {
             }
         };
     }
-    private com.raxim.myscoutee.domain.administration.dto.AdminDtos.AdminUserDto actor(String requestedId, String groupId) {
+    private com.raxim.myscoutee.domain.administration.dto.AdminUserDto actor(String requestedId, String groupId) {
         if (groupId == null) return admins.resolveAdminActor(requestedId);
         if (com.raxim.myscoutee.domain.groups.api.BaseGroups.isBaseId(groupId)
-                && profiles.findByUserId(requestedId).map(classification::isBaseAdminProfile).orElse(false)) return admins.resolveAdminActor(requestedId);
+                && profiles.findByUserId(requestedId).map(BaseGroups::isBaseAdminProfile).orElse(false)) return admins.resolveAdminActor(requestedId);
         var account = groups.actor(requestedId);
         groups.requireAdmin(account, groupId);
         var profile = groups.select(account, groupId).profile();
-        return new com.raxim.myscoutee.domain.administration.dto.AdminDtos.AdminUserDto(
+        return new com.raxim.myscoutee.domain.administration.dto.AdminUserDto(
                 profile.id(), profile.name(), profile.initials(), "", "", "", profile.images());
     }
 
