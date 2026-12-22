@@ -90,7 +90,7 @@ func StripeWebhook(ctx context.Context, db *mongo.Database, demo bool, body []by
 
 func BarionWebhook(ctx context.Context, db *mongo.Database, demo bool, id string) (bson.M, int) {
 	id = strings.TrimSpace(id)
-	if id == "" {
+	if !barionID.MatchString(id) {
 		return nil, 400
 	}
 	g, status := resolveGateway(ctx, db, demo, "barion", false)

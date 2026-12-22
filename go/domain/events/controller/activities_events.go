@@ -590,6 +590,15 @@ func stageAction(w http.ResponseWriter, r *http.Request, a account.Accounts, p *
 	bootstrap.JSON(w, 200, change.Result())
 }
 
+func matchesBookingSlot(booking bson.M, q *dto.EventSyncRequest) bool {
+	slot := ""
+	if q.NextSlot != nil && q.NextSlot.ID != nil {
+		slot = strings.TrimSpace(*q.NextSlot.ID)
+	}
+	storedSlot, _ := booking["slotSourceId"].(string)
+	return booking != nil && strings.TrimSpace(storedSlot) == slot
+}
+
 func SyncEvent(ctx context.Context, a account.Accounts, user bson.M, client redis.Client, q *dto.EventSyncRequest) (*dto.Event, int) {
 	reads := service.EventSyncReads{Scores: affinity.EventScores, ValidateCampaign: campaigns.ValidateEventCampaign}
 	plan, code := reads.Prepare(ctx, a.DB, user, q)
@@ -620,15 +629,8 @@ func SyncEvent(ctx context.Context, a account.Accounts, user bson.M, client redi
 	if code != 200 {
 		return nil, code
 	}
-	if session != "" {
-		slot := ""
-		if q.NextSlot != nil && q.NextSlot.ID != nil {
-			slot = strings.TrimSpace(*q.NextSlot.ID)
-		}
-		storedSlot, _ := booking["slotSourceId"].(string)
-		if booking == nil || strings.TrimSpace(storedSlot) != slot {
-			return nil, 403
-		}
+	if session != "" && !matchesBookingSlot(booking, q) {
+		return nil, 403
 	}
 	if code = plan.Save(ctx, a.DB); code != 200 {
 		return nil, code
