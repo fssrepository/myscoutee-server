@@ -38,7 +38,11 @@ func StartGraphLayout(ctx context.Context, registry *jobs.NotificationRuleRegist
 	}()
 }
 func runLayout(ctx context.Context, job jobs.JobRule, labels *localization.Cache) error {
-	messages := labels.Bundle("en", "", "").Data
+	selected, err := labels.Resolve(ctx, "en")
+	if err != nil {
+		return err
+	}
+	messages := selected.Bundle("en", "", "").Data
 	run, err := job.Begin(ctx, jobs.ScheduledJob, messages["admin.jobs.run.detail.graph.layout.started"], layoutRule, time.Now().UTC())
 	if err != nil || run == nil {
 		return err

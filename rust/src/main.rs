@@ -172,6 +172,7 @@ async fn main() -> Result<(), Error> {
                     let login = login.clone();
                     async move {
                         domain::events::controller::activities_members::apply_event_removal(
+                            &domain::payments::service::event_payment_cancellation::Payments::Local,
                             &login.roles(demo).outbox,
                             &redis,
                             &state,
@@ -456,10 +457,12 @@ async fn main() -> Result<(), Error> {
         .merge(domain::events::controller::activities_events::routes(
             login.clone(),
             chat_state.clone(),
+            domain::payments::service::event_payment_cancellation::Payments::Local,
         ))
         .merge(domain::events::controller::activities_members::routes(
             login.clone(),
             chat_state.clone(),
+            domain::payments::service::event_payment_cancellation::Payments::Local,
         ))
         .merge(domain::content::controller::content_moderation::routes(
             login.clone(),

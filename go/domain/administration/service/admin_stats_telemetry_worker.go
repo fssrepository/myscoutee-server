@@ -136,7 +136,11 @@ func (w *telemetryWorker) pass(ctx context.Context, job jobs.JobRule, key string
 	if !refresh && c.queues == queues && len(c.pending) == 0 {
 		return nil
 	}
-	labels := w.labels.Bundle("en", "", "").Data
+	selected, err := w.labels.Resolve(ctx, "en")
+	if err != nil {
+		return err
+	}
+	labels := selected.Bundle("en", "", "").Data
 	run, err := job.Begin(ctx, jobs.ScheduledJob, labels["admin.jobs.run.detail.scheduled.started"], telemetryRule, now)
 	if err != nil || run == nil {
 		return err

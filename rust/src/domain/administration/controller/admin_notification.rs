@@ -178,7 +178,10 @@ async fn run(
         registry: center.registry,
         group: center.group,
     };
-    let catalog = workers.labels[usize::from(a.demo)].snapshot();
+    let catalog = workers.labels[usize::from(a.demo)]
+        .messages("en")
+        .await
+        .snapshot();
     let message = |k: &str| detail(&catalog, k);
     let response = |label: &str, status: &str, text: String, at: String| {
         Json(

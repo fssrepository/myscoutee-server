@@ -11,9 +11,6 @@ on:
         type: choice
         options: [candidate, build, test, deb, kvm, infra_start, cluster, release, downstream, deploy, verify, pages]
         required: true
-      mobile_builds:
-        description: Optional published builds for Netcup API deployment (apk=2,play=3)
-        type: string
       candidate:
         description: Existing candidate GitHub run ID (blank for a new candidate)
         type: string
@@ -136,7 +133,6 @@ jobs:
       LAB_TRUSTED_KEY_FINGERPRINT: ${{ vars.LAB_TRUSTED_KEY_FINGERPRINT }}
       LAB_DEPLOY_FORMAT: ${{ vars.LAB_DEPLOY_FORMAT }}
       LAB_PARTIAL_SERVICES: ${{ vars.LAB_PARTIAL_SERVICES }}
-      LAB_MOBILE_BUILDS: ${{ inputs.mobile_builds }}
       LAB_EXISTING_INSTALLATION: ${{ vars.LAB_EXISTING_INSTALLATION }}
       LAB_PREPARE_HOST: ${{ vars.LAB_PREPARE_HOST }}
       LAB_VERIFY_URL: ${{ vars.LAB_VERIFY_URL }}

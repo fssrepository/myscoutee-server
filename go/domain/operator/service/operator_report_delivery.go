@@ -398,12 +398,14 @@ func (s OperatorRegistry) StartReports(ctx context.Context) {
 	if s.Config.Demo {
 		return
 	}
-	s.schedule(ctx, "MEASUREMENT", 90000, s.SynchronizeMeasurements)
-	s.schedule(ctx, "REVENUE", 60000, s.SynchronizeRevenue)
+	s.schedule(ctx, "MEASUREMENT", 90000, OperatorRegistry.SynchronizeMeasurements)
+	s.schedule(ctx, "REVENUE", 60000, OperatorRegistry.SynchronizeRevenue)
 }
-func (s OperatorRegistry) schedule(ctx context.Context, topic string, initialMs int64, sync func(context.Context, bool) bson.M) {
+func (s OperatorRegistry) schedule(ctx context.Context, topic string, initialMs int64, sync func(OperatorRegistry, context.Context, bool) bson.M) {
 	scheduleReport(ctx, topic+"_REPORTER", initialMs, 3600000, func() {
-		status := sync(ctx, false)
+		run := s
+		run.Labels = s.Labels.Messages(ctx, "en")
+		status := sync(run, ctx, false)
 		if status["state"] == "BLOCKED" || status["state"] == "ERROR" {
 			log.Printf("%s %s: %s", topic, status["state"], status["code"])
 		}

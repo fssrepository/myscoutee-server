@@ -32,7 +32,11 @@ pub fn start(registry: Arc<NotificationRuleRegistry>, labels: Cache) {
     });
 }
 async fn run(job: &JobRule, labels: &Cache) -> Result<()> {
-    let catalog = labels.snapshot();
+    let catalog = labels
+        .resolve("en")
+        .await
+        .map_err(|e| mongodb::error::Error::custom(e.to_string()))?
+        .snapshot();
     let labels = catalog.bundle("en", "", "").data;
     let message = |key: &str| {
         labels

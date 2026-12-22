@@ -87,7 +87,7 @@ async fn handle(
     )
     .await?;
     // Java returns English defaults and the corresponding i18n keys.
-    let catalog = labels[usize::from(a.demo)].snapshot();
+    let catalog = labels[usize::from(a.demo)].messages("en").await.snapshot();
     let empty = Default::default();
     let messages = catalog.bundle("en", "", "").data.unwrap_or(&empty);
     AdminParams {

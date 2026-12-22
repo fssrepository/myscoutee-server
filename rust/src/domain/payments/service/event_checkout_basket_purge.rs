@@ -2,7 +2,7 @@ use super::event_checkout_basket::{PURGE, change_tracked, text};
 use crate::domain::{
     accounts::service::user_activity_counters::refresh_event_counters,
     affinity::service::affinity_recompute_task::event_members_changed,
-    events::service::event_member_actions::expire_pending_checkout,
+    events::service::event_member_actions::{expire_pending_checkout, keep_basket},
     payments::repository::event_checkout_basket_items::{ITEMS, RESERVED, basket_filter},
 };
 use futures_util::TryStreamExt;
@@ -29,6 +29,20 @@ use time::OffsetDateTime;
 use tokio::time::Instant;
 
 pub fn watch(stream: &Changes, registry: Arc<NotificationRuleRegistry>, login: Arc<AccountLogin>) {
+    watch_with(stream, registry, login, Memberships::Local)
+}
+#[derive(Clone)]
+pub enum Memberships {
+    Local,
+    #[cfg(feature = "transport")]
+    Remote(Arc<myscoutee_base::common::transport::Client>),
+}
+pub fn watch_with(
+    stream: &Changes,
+    registry: Arc<NotificationRuleRegistry>,
+    login: Arc<AccountLogin>,
+    memberships: Memberships,
+) {
     stream.watch(Subscription {
         name: PURGE,
         collections: vec![ITEMS, "notificationRuleConfigs"],
@@ -45,7 +59,15 @@ pub fn watch(stream: &Changes, registry: Arc<NotificationRuleRegistry>, login: A
         run: Arc::new(move || {
             let registry = registry.clone();
             let login = login.clone();
-            Box::pin(async move { run(&registry, login.roles(registry.demo).outbox.routing).await })
+            let memberships = memberships.clone();
+            Box::pin(async move {
+                run(
+                    &registry,
+                    login.roles(registry.demo).outbox.routing,
+                    &memberships,
+                )
+                .await
+            })
         }),
     });
 }
@@ -64,6 +86,7 @@ fn expiring_basket_items() -> Document {
 pub async fn run(
     registry: &Arc<NotificationRuleRegistry>,
     routing: Routing,
+    memberships: &Memberships,
 ) -> Result<Option<Instant>> {
     if registry
         .db
@@ -94,8 +117,15 @@ pub async fn run(
                 continue;
             }
         };
-        let count = match purge_basket_items(&registry.db, routing, job.group.as_deref(), &iso(now))
-            .await
+        let count = match purge_basket_items(
+            &registry.db,
+            routing,
+            job.group.as_deref(),
+            &iso(now),
+            memberships,
+            registry.demo,
+        )
+        .await
         {
             Ok(count) => count,
             Err(err) => {
@@ -126,6 +156,8 @@ async fn purge_basket_items(
     routing: Routing,
     group: Option<&str>,
     now: &str,
+    memberships: &Memberships,
+    _demo: bool,
 ) -> Result<i32> {
     let mut filter = expiring_basket_items();
     filter.insert(
@@ -160,9 +192,22 @@ async fn purge_basket_items(
         if let Some(key) = row.get("_id") {
             ids.push(key.clone())
         }
-        if seen.insert((uid, id)) && expire_pending_checkout(db, id, uid, now).await? {
-            refresh_event_counters(db, &[uid.to_owned()]).await?;
-            event_members_changed(db, id, uid).await?;
+        if seen.insert((uid, id)) {
+            match memberships {
+                Memberships::Local => {
+                    expire(db, id, uid, now, keep_basket(db, id, uid, now)).await?
+                }
+                #[cfg(feature = "transport")]
+                Memberships::Remote(client) => {
+                    crate::domain::events::transport::checkout_memberships::send(
+                        client,
+                        _demo,
+                        group,
+                        Some((id, uid, now)),
+                    )
+                    .await?
+                }
+            }
         }
     }
     if ids.is_empty() {
@@ -171,4 +216,18 @@ async fn purge_basket_items(
     filter.insert("_id", doc! {"$in":ids});
     let fields = doc! {"resultState":"deleted","pendingCounterTracked":false,"reservationActive":false,"updatedAtIso":now};
     change_tracked(db, group, filter, fields, false).await
+}
+
+pub async fn expire(
+    db: &Database,
+    id: &str,
+    uid: &str,
+    now: &str,
+    keep: impl Future<Output = Result<bool>>,
+) -> Result<()> {
+    if expire_pending_checkout(db, id, uid, now, keep).await? {
+        refresh_event_counters(db, &[uid.to_owned()]).await?;
+        event_members_changed(db, id, uid).await?;
+    }
+    Ok(())
 }

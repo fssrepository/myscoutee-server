@@ -12,6 +12,7 @@ import (
 	accounts "github.com/fssrepository/myscoutee-base/server/go/domain/accounts/service"
 	jobs "github.com/fssrepository/myscoutee-base/server/go/domain/notifications/service"
 	affinity "github.com/fssrepository/myscoutee-server/go/domain/affinity/service"
+	"github.com/fssrepository/myscoutee-server/go/domain/events/dto"
 	events "github.com/fssrepository/myscoutee-server/go/domain/events/service"
 	repo "github.com/fssrepository/myscoutee-server/go/domain/payments/repository"
 	"go.mongodb.org/mongo-driver/v2/bson"
@@ -19,11 +20,12 @@ import (
 	"go.mongodb.org/mongo-driver/v2/mongo/options"
 )
 
+type ExpireMembership func(context.Context, *mongo.Database, *string, string, string, string) error
 type refreshCounters func(context.Context, *mongo.Database, []string) error
 
-func WatchBasketExpiry(stream *changes.Changes, registry *jobs.NotificationRuleRegistry, routing jobs.Routing, refresh refreshCounters) {
+func WatchBasketExpiry(stream *changes.Changes, registry *jobs.NotificationRuleRegistry, routing jobs.Routing, expire ExpireMembership) {
 	stream.Watch(changes.Subscription{Name: basketPurge, Collections: []string{repo.BasketItems, "notificationRuleConfigs"}, Fields: []string{"expiresAtIso", "status", "resultState", "enabled", "timing", "scheduleSlots"}, Run: func(ctx context.Context) (time.Time, error) {
-		return RunBasketExpiry(ctx, registry, routing, refresh)
+		return RunBasketExpiry(ctx, registry, routing, expire)
 	}})
 }
 
@@ -35,7 +37,7 @@ func expiringBasketItems() bson.M {
 	return filter
 }
 
-func RunBasketExpiry(ctx context.Context, registry *jobs.NotificationRuleRegistry, routing jobs.Routing, refresh refreshCounters) (time.Time, error) {
+func RunBasketExpiry(ctx context.Context, registry *jobs.NotificationRuleRegistry, routing jobs.Routing, expire ExpireMembership) (time.Time, error) {
 	err := registry.DB.Collection(repo.BasketItems).FindOne(ctx, expiringBasketItems(), options.FindOne().SetProjection(bson.M{"_id": 1})).Err()
 	if errors.Is(err, mongo.ErrNoDocuments) {
 		return time.Time{}, nil
@@ -58,7 +60,7 @@ func RunBasketExpiry(ctx context.Context, registry *jobs.NotificationRuleRegistr
 		if run == nil {
 			continue
 		}
-		count, err := purgeBasketItems(ctx, registry.DB, routing, job.Group, util.ISO(now), refresh)
+		count, err := purgeBasketItems(ctx, registry.DB, routing, job.Group, util.ISO(now), expire)
 		if err != nil {
 			_, finishErr := run.Finish(ctx, 0, "failed", "Unable to expire checkout reservations.")
 			failure = errors.Join(failure, err, finishErr)
@@ -75,7 +77,7 @@ func RunBasketExpiry(ctx context.Context, registry *jobs.NotificationRuleRegistr
 	return time.Now().Add(time.Minute), failure
 }
 
-func purgeBasketItems(ctx context.Context, db *mongo.Database, routing jobs.Routing, group *string, now string, refresh refreshCounters) (int, error) {
+func purgeBasketItems(ctx context.Context, db *mongo.Database, routing jobs.Routing, group *string, now string, expire ExpireMembership) (int, error) {
 	filter := expiringBasketItems()
 	filter["expiresAtIso"].(bson.M)["$lte"] = now
 	rows, err := store.Find[bson.M](ctx, db.Collection(repo.BasketItems), filter, options.Find().SetProjection(bson.M{"userId": 1, "sourceId": 1}))
@@ -107,8 +109,22 @@ func purgeBasketItems(ctx context.Context, db *mongo.Database, routing jobs.Rout
 			continue
 		}
 		seen[pair] = true
+		if err := expire(ctx, db, group, id, uid, now); err != nil {
+			return 0, err
+		}
+	}
+	if len(ids) == 0 {
+		return 0, nil
+	}
+	filter["_id"] = bson.M{"$in": ids}
+	fields := bson.M{"resultState": "deleted", "pendingCounterTracked": false, "reservationActive": false, "updatedAtIso": now}
+	return changeTracked(ctx, db, group, filter, fields, false)
+}
+
+func MembershipExpiry(refresh refreshCounters, load func(context.Context, *mongo.Database, string, string) (*dto.CheckoutBasket, error)) ExpireMembership {
+	return func(ctx context.Context, db *mongo.Database, group *string, id, uid, now string) error {
 		changed, err := events.ExpirePendingCheckout(ctx, db, id, uid, now, func() (bool, error) {
-			basket, err := LoadBasket(ctx, db, uid, id)
+			basket, err := load(ctx, db, uid, id)
 			if basket == nil || err != nil {
 				return false, err
 			}
@@ -120,21 +136,16 @@ func purgeBasketItems(ctx context.Context, db *mongo.Database, routing jobs.Rout
 			return false, nil
 		})
 		if err != nil {
-			return 0, err
+			return err
 		}
 		if changed {
 			if err = refresh(ctx, db, []string{uid}); err != nil {
-				return 0, err
+				return err
 			}
 			if err = affinity.EventMembersChanged(ctx, db, id, uid); err != nil {
-				return 0, err
+				return err
 			}
 		}
+		return nil
 	}
-	if len(ids) == 0 {
-		return 0, nil
-	}
-	filter["_id"] = bson.M{"$in": ids}
-	fields := bson.M{"resultState": "deleted", "pendingCounterTracked": false, "reservationActive": false, "updatedAtIso": now}
-	return changeTracked(ctx, db, group, filter, fields, false)
 }

@@ -116,7 +116,10 @@ async fn promo(
     )
     .await?;
     if !result.valid {
-        let labels = labels[usize::from(a.demo)].snapshot();
+        let labels = labels[usize::from(a.demo)]
+            .messages(header(&headers, "accept-language"))
+            .await
+            .snapshot();
         let lang = labels
             .bundle("", header(&headers, "accept-language"), "")
             .lang;

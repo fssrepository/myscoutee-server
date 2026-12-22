@@ -31,7 +31,7 @@ func RegisterRegistry(mux *http.ServeMux, a *auth.Auth, labels map[*mongo.Databa
 				return
 			}
 		}
-		s := service.OperatorRegistry{DB: accounts.DB, Labels: labels[accounts.DB], Accept: r.Header.Get("Accept-Language"), Actor: cmp.Or(p.UserID, p.Email, "operator"), Config: configs[accounts.Demo]}
+		s := service.OperatorRegistry{DB: accounts.DB, Labels: labels[accounts.DB].Messages(r.Context(), r.Header.Get("Accept-Language")), Accept: r.Header.Get("Accept-Language"), Actor: cmp.Or(p.UserID, p.Email, "operator"), Config: configs[accounts.Demo]}
 		lock := locks[accounts.Demo]
 		lock.Lock()
 		var data bson.M

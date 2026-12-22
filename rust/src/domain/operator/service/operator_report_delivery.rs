@@ -590,7 +590,7 @@ fn schedule(
             db: &db,
             config: &config,
             actor: "",
-            labels: &labels,
+            labels: &labels.messages("en").await,
             accept: "en",
         };
         tokio::time::sleep(initial).await;

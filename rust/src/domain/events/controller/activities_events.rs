@@ -1,3 +1,4 @@
+use crate::domain::payments::service::event_payment_cancellation::Payments;
 use crate::domain::{
     accounts::service::user_activity_counters::{refresh_event_counters, stored_event_counters},
     events::service::event_watch::watch_event,
@@ -24,7 +25,7 @@ use crate::domain::{
 };
 use axum::{Extension, extract::State};
 use myscoutee_base::domain::chat::controller::chats::ChatState;
-pub fn routes(login: Arc<AccountLogin>, state: ChatState) -> Router {
+pub fn routes(login: Arc<AccountLogin>, state: ChatState, payments: Payments) -> Router {
     Router::new()
         .merge(super::activities_event_leaderboard::routes())
         .merge(super::activities_resources::routes())
@@ -86,12 +87,13 @@ pub fn routes(login: Arc<AccountLogin>, state: ChatState) -> Router {
         .route("/activities/events/restore", post(restore))
         .route(
             "/activities/events/cancel",
-            post(|login, state, a, body| leave(login, state, a, body, true)),
+            post(|login, state, a, payments, body| leave(login, state, a, payments, body, true)),
         )
         .route(
             "/activities/events/trash",
-            post(|login, state, a, body| leave(login, state, a, body, false)),
+            post(|login, state, a, payments, body| leave(login, state, a, payments, body, false)),
         )
+        .layer(Extension(payments))
         .layer(Extension(state))
         .with_state(login)
 }
@@ -175,6 +177,7 @@ async fn leave(
     State(login): State<Arc<AccountLogin>>,
     Extension(state): Extension<ChatState>,
     a: Authenticated,
+    Extension(payments): Extension<Payments>,
     body: Result<Json<LifecycleRequest>, JsonRejection>,
     cancel: bool,
 ) -> Result<Response, PaymentError> {
@@ -202,6 +205,7 @@ async fn leave(
         return Ok(Json(result).into_response());
     }
     let changed = super::activities_members::apply_event_removal(
+        &payments,
         &outbox,
         &a.redis,
         &state,

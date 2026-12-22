@@ -93,7 +93,7 @@ func validatePromo(labels map[*mongo.Database]*local.Cache) func(http.ResponseWr
 			return
 		}
 		if !result.Valid {
-			cache := labels[a.DB]
+			cache := labels[a.DB].Messages(r.Context(), r.Header.Get("Accept-Language"))
 			lang := cache.Bundle("", r.Header.Get("Accept-Language"), "").Lang
 			message, ok := cache.Message(lang, service.InvalidPromoKey)
 			if !ok {

@@ -77,7 +77,9 @@ async fn handle(
                 db: &a.db,
                 config: &config,
                 actor: &actor,
-                labels: &labels[i],
+                labels: &labels[i]
+                    .messages(header(&headers, "accept-language"))
+                    .await,
                 accept: header(&headers, "accept-language"),
             }
             .disconnect()
@@ -92,7 +94,9 @@ async fn handle(
         db: &a.db,
         config: &config,
         actor: user,
-        labels: &labels[usize::from(a.demo)],
+        labels: &labels[usize::from(a.demo)]
+            .messages(header(&headers, "accept-language"))
+            .await,
         accept: header(&headers, "accept-language"),
     };
     let result = match uri.path() {

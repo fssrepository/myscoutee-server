@@ -193,7 +193,7 @@ impl Worker {
         if !refresh && c.queues == queues && c.pending.is_empty() {
             return Ok(());
         }
-        let catalog = self.labels.snapshot();
+        let catalog = self.labels.resolve("en").await?.snapshot();
         let labels = catalog.bundle("en", "", "").data;
         let message = |key: &str| {
             labels

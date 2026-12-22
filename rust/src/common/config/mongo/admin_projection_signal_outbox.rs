@@ -46,7 +46,14 @@ const SOURCES: [Source; 3] = [
     },
 ];
 
+#[derive(Clone)]
+enum Target {
+    Local,
+    #[cfg(feature = "transport")]
+    Remote(Arc<myscoutee_base::common::transport::Client>, bool),
+}
 struct Outbox {
+    target: Target,
     source: Source,
     registry: Arc<NotificationRuleRegistry>,
     retry: OutboundRetryQueue,
@@ -87,12 +94,43 @@ pub async fn start(
     registries: &[Arc<NotificationRuleRegistry>],
     worker: &OutboundRetryWorker,
 ) -> Result<(), Error> {
+    start_sources(db, registries, worker, &SOURCES, Target::Local).await
+}
+
+#[cfg(feature = "transport")]
+pub async fn start_producer(
+    db: &Databases,
+    registries: &[Arc<NotificationRuleRegistry>],
+    producer: &str,
+) -> Result<(), Error> {
+    let source = SOURCES
+        .iter()
+        .find(|s| s.producer == producer)
+        .ok_or("unknown projection producer")?;
+    let client = crate::domain::administration::transport::TELEMETRY.client()?;
+    start_sources(
+        db,
+        registries,
+        &OutboundRetryWorker::new()?,
+        std::slice::from_ref(source),
+        Target::Remote(client, false),
+    )
+    .await
+}
+
+async fn start_sources(
+    db: &Databases,
+    registries: &[Arc<NotificationRuleRegistry>],
+    worker: &OutboundRetryWorker,
+    sources: &[Source],
+    target: Target,
+) -> Result<(), Error> {
     let ms = env_or("ADMIN_STATS_SIGNAL_PUSH_DELAY_MS", "3600000").parse::<u64>()?;
     if ms == 0 {
         return Err("invalid admin statistics delivery delay".into());
     }
     let delay = Duration::from_millis(ms);
-    for source in SOURCES {
+    for &source in sources {
         let mut boxes = Vec::new();
         for registry in registries {
             let stream = if registry.demo {
@@ -101,9 +139,16 @@ pub async fn start(
                 &db.changes
             };
             let store = registry.db.clone();
+            let target = match &target {
+                Target::Local => Target::Local,
+                #[cfg(feature = "transport")]
+                Target::Remote(c, _) => Target::Remote(c.clone(), registry.demo),
+            };
+            let retry_target = target.clone();
             let retry: Handler = Arc::new(move |task| {
                 let store = store.clone();
-                Box::pin(async move { source.deliver(&store, &task.request).await })
+                let target = retry_target.clone();
+                Box::pin(async move { source.deliver(&store, &task.request, &target).await })
             });
             let retry = worker
                 .register(
@@ -117,6 +162,7 @@ pub async fn start(
                 .await?;
             source.subscribe(stream, &registry.db);
             boxes.push(Outbox {
+                target,
                 source,
                 registry: registry.clone(),
                 retry,
@@ -194,7 +240,12 @@ impl Source {
         }
     }
 
-    async fn deliver(self, db: &Database, payload: &Document) -> Result<(), DeliveryFailure> {
+    async fn deliver(
+        self,
+        db: &Database,
+        payload: &Document,
+        target: &Target,
+    ) -> Result<(), DeliveryFailure> {
         let revisions: BTreeMap<ProjectionInput, i64> =
             bson::from_document(payload.clone()).map_err(|_| DeliveryFailure::Permanent)?;
         if revisions.is_empty() || revisions.values().any(|revision| *revision < 1) {
@@ -210,14 +261,18 @@ impl Source {
                 *revision,
             );
         }
-        signal_projection_inputs(
-            db,
-            &ProjectionSignal {
-                producer: self.producer.to_owned(),
-                revisions,
-            },
-        )
-        .await
+        let signal = ProjectionSignal {
+            producer: self.producer.to_owned(),
+            revisions,
+        };
+        match target {
+            Target::Local => signal_projection_inputs(db, &signal).await,
+            #[cfg(feature = "transport")]
+            Target::Remote(c, demo) => {
+                crate::domain::administration::transport::send_signal(c.for_mode(*demo), signal)
+                    .await
+            }
+        }
         .map_err(|_| DeliveryFailure::Temporary)?;
         db.collection::<Document>(self.collection)
             .update_one(doc! {"_id":"inputs"}, doc! {"$max":receipt})
@@ -283,7 +338,10 @@ impl Outbox {
                     "Statistics delivery already owned by another run.",
                 ));
             }
-            let failure = match source.deliver(&self.registry.db, &payload).await {
+            let failure = match source
+                .deliver(&self.registry.db, &payload, &self.target)
+                .await
+            {
                 Err(error) => Some(error),
                 Ok(()) => self
                     .retry

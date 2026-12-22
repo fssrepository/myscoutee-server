@@ -118,7 +118,11 @@ async fn run(
 ) -> Result<Option<Instant>> {
     let mut next = None;
     let mut failure = None;
-    let catalog = labels.snapshot();
+    let catalog = labels
+        .resolve("en")
+        .await
+        .map_err(|e| mongodb::error::Error::custom(e.to_string()))?
+        .snapshot();
     let empty = HashMap::new();
     let worker = RecomputeWorker {
         outbox: login.roles(registry.demo).outbox,

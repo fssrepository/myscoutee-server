@@ -25,8 +25,9 @@ func RegisterStats(mux *http.ServeMux, authn *auth.Auth, labels map[*mongo.Datab
 			data, err = admin.MonitoringState(ctx, a.DB, actor.Group, q.Get("filter"))
 		} else {
 			accept := r.Header.Get("Accept-Language")
+			messages := labels[a.DB].Messages(ctx, accept)
 			data, err = admin.StatsDashboard(ctx, a.DB, actor.Group, func(key string) string {
-				if value := labels[a.DB].RequestMessage(accept, key); value != nil {
+				if value := messages.RequestMessage(accept, key); value != nil {
 					return *value
 				}
 				return ""

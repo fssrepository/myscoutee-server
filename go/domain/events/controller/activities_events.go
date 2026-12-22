@@ -43,7 +43,7 @@ func LifecycleWork() service.EventLifecycleWork {
 	return service.EventLifecycleWork{Reminders: messages.SyncEventStageReminders, Project: conversations.ProjectAttachment, Schedule: messages.ScheduleEventLifecycleChange, Enqueue: affinity.EventChanged, Refresh: profiles.RefreshEventSourceCounters}
 }
 
-func RegisterEvents(mux *http.ServeMux, a *auth.Auth, client redis.Client, state chat.ChatState) {
+func RegisterEvents(mux *http.ServeMux, a *auth.Auth, client redis.Client, state chat.ChatState, owner payment.CancellationPayments) {
 	registerLeaderboard(mux, a)
 	registerResources(mux, a)
 	mux.HandleFunc("GET /activities/events/mingle/state", a.Require(mingleState))
@@ -91,10 +91,10 @@ func RegisterEvents(mux *http.ServeMux, a *auth.Auth, client redis.Client, state
 		restoreEvent(w, r, accounts, p, state)
 	}))
 	mux.HandleFunc("POST /activities/events/trash", a.Require(func(w http.ResponseWriter, r *http.Request, accounts account.Accounts, p *account.Principal) {
-		leaveEvent(w, r, accounts, p, client, state, false)
+		leaveEvent(w, r, accounts, p, client, state, false, owner)
 	}))
 	mux.HandleFunc("POST /activities/events/cancel", a.Require(func(w http.ResponseWriter, r *http.Request, accounts account.Accounts, p *account.Principal) {
-		leaveEvent(w, r, accounts, p, client, state, true)
+		leaveEvent(w, r, accounts, p, client, state, true, owner)
 	}))
 	mux.HandleFunc("POST /activities/events/checkout/slots", a.Require(checkoutSlots))
 	mux.HandleFunc("POST /activities/events/watch", a.Require(watchEvent(true)))
@@ -236,7 +236,7 @@ type lifecycleRequest struct {
 	CheckoutResultState  string `json:"checkoutResultState"`
 }
 
-func leaveEvent(w http.ResponseWriter, r *http.Request, a account.Accounts, p *account.Principal, client redis.Client, state chat.ChatState, cancel bool) {
+func leaveEvent(w http.ResponseWriter, r *http.Request, a account.Accounts, p *account.Principal, client redis.Client, state chat.ChatState, cancel bool, owner payment.CancellationPayments) {
 	var req lifecycleRequest
 	if json.NewDecoder(r.Body).Decode(&req) != nil {
 		w.WriteHeader(400)
@@ -278,7 +278,7 @@ func leaveEvent(w http.ResponseWriter, r *http.Request, a account.Accounts, p *a
 		bootstrap.JSON(w, 200, result)
 		return
 	}
-	changed, status := ApplyEventRemoval(ctx, outbox, client, state, p.User, plan.ID, plan.Actor)
+	changed, status := ApplyEventRemoval(ctx, outbox, client, state, p.User, plan.ID, plan.Actor, owner)
 	if status != 200 {
 		w.WriteHeader(status)
 		return

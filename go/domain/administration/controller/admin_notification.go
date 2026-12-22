@@ -90,6 +90,7 @@ func RegisterNotifications(parent context.Context, mux *http.ServeMux, authn *au
 }
 
 func runNotification(ctx, parent context.Context, center notify.AdminNotifications, actor, key string, outbox jobs.Outbox, deletions []media.MediaDeletionWorker, chats chat.ChatState, labels *localization.Cache) (bson.M, error) {
+	labels = labels.Messages(ctx, "en")
 	job := jobs.JobRule{Registry: center.Registry, Group: center.Group, Key: key}
 	label := key
 	// Run details are shared history. Store the English catalog text expected by the clients.

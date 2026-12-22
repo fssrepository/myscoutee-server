@@ -17,10 +17,12 @@ import (
 	"github.com/fssrepository/myscoutee-base/server/go/common/bootstrap"
 	changes "github.com/fssrepository/myscoutee-base/server/go/common/config/mongo"
 	store "github.com/fssrepository/myscoutee-base/server/go/common/mongo"
+	support "github.com/fssrepository/myscoutee-base/server/go/common/transport"
 	"github.com/fssrepository/myscoutee-base/server/go/common/util"
 	jobs "github.com/fssrepository/myscoutee-base/server/go/domain/notifications/service"
 	"github.com/fssrepository/myscoutee-server/go/common/delivery"
 	admin "github.com/fssrepository/myscoutee-server/go/domain/administration/service"
+	telemetry "github.com/fssrepository/myscoutee-server/go/domain/administration/transport"
 )
 
 type projectionState struct {
@@ -35,10 +37,27 @@ type projectionOutbox struct {
 	producer   string
 	collection *mongo.Collection
 	retry      *delivery.OutboundRetryQueue
-	signal     func(context.Context, *mongo.Database, admin.ProjectionSignal) error
+	remote     *support.Client
 }
 
 func StartProjectionSignals(ctx context.Context, db bootstrap.Databases, registries []*jobs.NotificationRuleRegistry, worker *delivery.OutboundRetryWorker) error {
+	return startSignals(ctx, db, registries, worker, "", nil)
+}
+
+func StartProducer(ctx context.Context, db bootstrap.Databases, registries []*jobs.NotificationRuleRegistry, producer string) error {
+	remote, err := telemetry.OperationalTelemetry.Client()
+	if err != nil {
+		return err
+	}
+	worker, err := delivery.NewWorker(ctx)
+	if err != nil {
+		return err
+	}
+	return startSignals(ctx, db, registries, worker, producer, remote)
+}
+
+func startSignals(ctx context.Context, db bootstrap.Databases, registries []*jobs.NotificationRuleRegistry, worker *delivery.OutboundRetryWorker, producer string, remote *support.Client) error {
+	matched := false
 	ms, err := strconv.ParseInt(util.FirstNonBlank(os.Getenv("ADMIN_STATS_SIGNAL_PUSH_DELAY_MS"), "3600000"), 10, 64)
 	if err != nil || ms <= 0 || ms > int64((1<<63-1)/time.Millisecond) {
 		return errors.New("invalid admin statistics delivery delay")
@@ -46,10 +65,14 @@ func StartProjectionSignals(ctx context.Context, db bootstrap.Databases, registr
 	for _, p := range []struct{ name, collection string }{
 		{"affinity", "affinityAdminSignalOutbox"}, {"events", "eventAdminSignalOutbox"}, {"notifications", "notificationAdminSignalOutbox"},
 	} {
+		if remote != nil && p.name != producer {
+			continue
+		}
+		matched = true
 		var boxes []*projectionOutbox
 		for _, registry := range registries {
 			stream := db.Changes[registry.DB]
-			box := &projectionOutbox{registry: registry, producer: p.name, collection: registry.DB.Collection(p.collection), signal: admin.SignalProjectionInputs}
+			box := &projectionOutbox{registry: registry, producer: p.name, collection: registry.DB.Collection(p.collection), remote: remote}
 			queue, err := worker.Register(stream, registry, p.collection+"Retries", "admin-projection-signal", box.redeliver, nil)
 			if err != nil {
 				return err
@@ -85,6 +108,9 @@ func StartProjectionSignals(ctx context.Context, db bootstrap.Databases, registr
 				}
 			}
 		}()
+	}
+	if !matched {
+		return errors.New("unknown projection producer")
 	}
 	return nil
 }
@@ -148,10 +174,17 @@ func (b *projectionOutbox) deliver(ctx context.Context, payload bson.M) error {
 	if len(revisions) == 0 {
 		return delivery.PermanentFailure
 	}
-	if err := b.signal(ctx, b.registry.DB, admin.ProjectionSignal{Producer: b.producer, Revisions: revisions}); err != nil {
+	signal := admin.ProjectionSignal{Producer: b.producer, Revisions: revisions}
+	var err error
+	if b.remote != nil {
+		err = telemetry.SendSignal(ctx, b.remote.For(b.registry.Demo), signal)
+	} else {
+		err = admin.SignalProjectionInputs(ctx, b.registry.DB, signal)
+	}
+	if err != nil {
 		return err
 	}
-	_, err := b.collection.UpdateOne(ctx, bson.M{"_id": "inputs"}, bson.M{"$max": receipt})
+	_, err = b.collection.UpdateOne(ctx, bson.M{"_id": "inputs"}, bson.M{"$max": receipt})
 	return err
 }
 

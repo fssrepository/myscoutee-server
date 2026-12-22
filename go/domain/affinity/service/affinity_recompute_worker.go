@@ -37,7 +37,11 @@ func (w RecomputeWorker) Start(ctx context.Context, stream *changes.Changes, reg
 		var changed atomic.Bool
 		stream.Watch(changes.Subscription{Name: recomputeRule, Collections: []string{taskCollection, "notificationRuleConfigs"}, Fields: []string{"availableAtIso", "leaseUntilIso", "enabled", "status", "baseGroupId"}, BeforeWakeup: func() { changed.Store(true) }, Run: func(ctx context.Context) (time.Time, error) {
 			worker := w
-			worker.Labels = labels.Bundle("en", "", "").Data
+			selected, err := labels.Resolve(ctx, "en")
+			if err != nil {
+				return time.Time{}, err
+			}
+			worker.Labels = selected.Bundle("en", "", "").Data
 			return worker.run(ctx, registry, false, changed.Swap(false))
 		}})
 	}
@@ -54,7 +58,11 @@ func (w RecomputeWorker) Start(ctx context.Context, stream *changes.Changes, reg
 						continue
 					}
 					worker := w
-					worker.Labels = labels.Bundle("en", "", "").Data
+					selected, err := labels.Resolve(ctx, "en")
+					if err != nil {
+						continue
+					}
+					worker.Labels = selected.Bundle("en", "", "").Data
 					_, _ = worker.run(ctx, registry, true, false)
 				}
 			}

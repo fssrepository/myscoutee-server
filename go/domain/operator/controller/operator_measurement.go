@@ -16,7 +16,7 @@ import (
 func registerReports(mux *http.ServeMux, a *auth.Auth, labels map[*mongo.Database]*localization.Cache, configs map[bool]config.Registry) {
 	handle := a.RequireOperator(func(w http.ResponseWriter, r *http.Request, accounts account.Accounts, p *account.Principal) {
 		w.Header().Set("Cache-Control", "no-store")
-		s := service.OperatorRegistry{DB: accounts.DB, Labels: labels[accounts.DB], Accept: r.Header.Get("Accept-Language"), Config: configs[accounts.Demo]}
+		s := service.OperatorRegistry{DB: accounts.DB, Labels: labels[accounts.DB].Messages(r.Context(), r.Header.Get("Accept-Language")), Accept: r.Header.Get("Accept-Language"), Config: configs[accounts.Demo]}
 		kind := service.MeasurementReports
 		if strings.HasPrefix(r.URL.Path, "/operator/revenue") {
 			kind = service.RevenueReports

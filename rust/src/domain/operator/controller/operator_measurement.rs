@@ -48,7 +48,9 @@ async fn handle(
         db: &a.db,
         config: &config,
         actor: "",
-        labels: &labels[usize::from(a.demo)],
+        labels: &labels[usize::from(a.demo)]
+            .messages(header(&headers, "accept-language"))
+            .await,
         accept: header(&headers, "accept-language"),
     };
     let kind = if uri.path().starts_with("/operator/revenue") {
@@ -82,7 +84,7 @@ async fn settlements(
         db: &a.db,
         config: &config,
         actor: "",
-        labels: &labels[usize::from(a.demo)],
+        labels: &labels[usize::from(a.demo)].messages("en").await,
         accept: "en",
     };
     Ok((

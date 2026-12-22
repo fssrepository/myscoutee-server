@@ -13,7 +13,7 @@ use super::{
 use crate::domain::{
     access::security::member_policy_facts::{can_apply_event_member_action, can_manage_members},
     assets::service::asset_member_cleanup::remove_event_members,
-    payments::service::event_payment_cancellation::queue_admin_removals,
+    payments::service::event_payment_cancellation::Payments,
 };
 use axum::http::StatusCode;
 use futures_util::TryStreamExt;
@@ -25,7 +25,7 @@ use myscoutee_base::{
     common::{distinct_ids, iso},
     domain::{
         accounts::profile_strings,
-        notifications::{NotificationDelivery, service::user_notification::Inbox},
+        notifications::{Outbox, service::user_notification::Inbox},
     },
 };
 use std::collections::{HashMap, HashSet};
@@ -130,8 +130,8 @@ pub async fn remove_managed_event_member(
     user: &Document,
     id: &str,
     target: &str,
-    demo: bool,
-    outbox: &impl NotificationDelivery,
+    payments: &Payments,
+    outbox: &Outbox<'_>,
 ) -> Result<Option<EventRemoval>, StatusCode> {
     let actor = text(user, "userId");
     if [id, actor, target].contains(&"") || actor == target {
@@ -182,7 +182,8 @@ pub async fn remove_managed_event_member(
     }
     let users = [target.to_string()];
     if manage || owner_override {
-        queue_admin_removals(db, demo, id, &users, actor)
+        payments
+            .queue(outbox, id, &users, actor)
             .await
             .map_err(|_| STORAGE)?;
     }

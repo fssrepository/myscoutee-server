@@ -1,3 +1,4 @@
+use crate::domain::payments::service::event_payment_cancellation::Payments;
 use crate::domain::{
     accounts::service::home_user_profile::game_card,
     events::{
@@ -24,7 +25,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use std::sync::Arc;
 
-pub fn routes(login: Arc<AccountLogin>, state: ChatState) -> Router {
+pub fn routes(login: Arc<AccountLogin>, state: ChatState, payments: Payments) -> Router {
     Router::new()
         .route(
             "/activities/events/invite-candidates",
@@ -39,6 +40,7 @@ pub fn routes(login: Arc<AccountLogin>, state: ChatState) -> Router {
         .route("/activities/events/members/sync", post(sync))
         .route("/activities/events/members/invite", post(invite))
         .route("/activities/events/members/action", post(action))
+        .layer(Extension(payments))
         .layer(Extension(state))
         .with_state(login)
 }
@@ -224,6 +226,7 @@ async fn invite(
 }
 
 async fn action(
+    Extension(payments): Extension<Payments>,
     Extension(state): Extension<ChatState>,
     State(login): State<Arc<AccountLogin>>,
     a: Authenticated,
@@ -234,7 +237,7 @@ async fn action(
         req.owner.kind.trim(),
         "event" | "group" | "subEvent" | "asset"
     ) {
-        return owner_action(&a, req, &login, state).await;
+        return owner_action(&payments, &a, req, &login, state).await;
     }
     if req.owner.kind != "community" || req.owner.id.is_empty() {
         return Err(StatusCode::BAD_REQUEST);
@@ -253,6 +256,7 @@ async fn action(
 }
 
 async fn owner_action(
+    payments: &Payments,
     a: &Authenticated,
     req: MemberActionRequest,
     login: &AccountLogin,
@@ -287,6 +291,7 @@ async fn owner_action(
         result
     } else if req.action.trim() == "remove" {
         apply_event_removal(
+            payments,
             &login.roles(a.demo).outbox,
             &a.redis,
             &state,
@@ -424,6 +429,7 @@ async fn owner_action(
 }
 
 pub async fn apply_event_removal(
+    payments: &Payments,
     outbox: &myscoutee_base::domain::notifications::Outbox<'_>,
     client: &myscoutee_base::common::redis::Client,
     state: &ChatState,
@@ -436,12 +442,7 @@ pub async fn apply_event_removal(
         event_participation_tree::suppress_event_participation(outbox.db, user, id, outbox).await?
     } else {
         event_member_removal::remove_managed_event_member(
-            outbox.db,
-            user,
-            id,
-            target,
-            outbox.demo,
-            outbox,
+            outbox.db, user, id, target, payments, outbox,
         )
         .await?
     };

@@ -38,7 +38,10 @@ async fn stats(
     headers: HeaderMap,
 ) -> Result<Json<AdminStatsDashboard>, StatusCode> {
     let actor = administrative_actor::resolve(&login, &a, &q.admin_user_id).await?;
-    let catalog = labels[usize::from(a.demo)].snapshot();
+    let catalog = labels[usize::from(a.demo)]
+        .messages(header(&headers, "accept-language"))
+        .await
+        .snapshot();
     let accept = header(&headers, "accept-language");
     admin_stats::dashboard(&a.db, actor.group.as_deref(), |key| {
         catalog

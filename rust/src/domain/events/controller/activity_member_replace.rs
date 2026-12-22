@@ -12,7 +12,7 @@ use crate::domain::{
             activity_member_replace::MemberReplacement, event_member_invites::event_join_lock,
         },
     },
-    payments::service::event_payment_cancellation::queue_admin_removals,
+    payments::service::event_payment_cancellation::Payments,
 };
 use axum::{
     Extension, Json,
@@ -49,6 +49,7 @@ pub(super) async fn record_asset_requests(client: &Client, demo: bool, id: &str,
 }
 
 pub(super) async fn replace(
+    Extension(payments): Extension<Payments>,
     State(login): State<Arc<AccountLogin>>,
     Extension(state): Extension<ChatState>,
     a: Authenticated,
@@ -57,12 +58,13 @@ pub(super) async fn replace(
     let q = body.map_err(|_| StatusCode::BAD_REQUEST)?.0;
     let user = a.principal.user.as_ref().ok_or(StatusCode::UNAUTHORIZED)?;
     let chat = state.for_profile(&a.db, &a.redis, a.demo, user);
-    apply_member_replacement(&login.roles(a.demo).outbox, &chat, q).await
+    apply_member_replacement(&login.roles(a.demo).outbox, &chat, &payments, q).await
 }
 
 pub(super) async fn apply_member_replacement(
     outbox: &Outbox<'_>,
     chat: &Chats<'_>,
+    payments: &Payments,
     q: MembersReplaceRequest,
 ) -> Result<(), StatusCode> {
     let db = chat.db;
@@ -105,7 +107,8 @@ pub(super) async fn apply_member_replacement(
             .filter(|uid| uid.as_str() != actor)
             .cloned()
             .collect();
-        queue_admin_removals(db, chat.demo, id, &targets, actor)
+        payments
+            .queue(outbox, id, &targets, actor)
             .await
             .map_err(storage)?;
     }

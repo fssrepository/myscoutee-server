@@ -21,7 +21,7 @@ import (
 	"strings"
 )
 
-func replaceMembers(w http.ResponseWriter, r *http.Request, a account.Accounts, principal *account.Principal, state chat.ChatState) {
+func replaceMembers(w http.ResponseWriter, r *http.Request, a account.Accounts, principal *account.Principal, state chat.ChatState, owner payments.CancellationPayments) {
 	var q dto.MembersReplaceRequest
 	if json.NewDecoder(r.Body).Decode(&q) != nil {
 		w.WriteHeader(400)
@@ -29,7 +29,7 @@ func replaceMembers(w http.ResponseWriter, r *http.Request, a account.Accounts, 
 	}
 	outbox := a.Roles().Outbox
 	chats := state.Chats(a.DB, a.Demo, outbox.Firebase, principal.User)
-	w.WriteHeader(applyMemberReplacement(r.Context(), outbox, chats, q))
+	w.WriteHeader(applyMemberReplacement(r.Context(), outbox, chats, q, owner))
 }
 
 func recordAssetRequests(ctx context.Context, client redis.Client, demo bool, id, owner string) {
@@ -37,7 +37,7 @@ func recordAssetRequests(ctx context.Context, client redis.Client, demo bool, id
 	telemetry.Record(ctx, client, demo, nil, admin.AdminTelemetryEvent{EventKey: "asset.requests.changed", Domain: "assets", EntityID: id, ActorUserID: owner, Amount: &amount})
 }
 
-func applyMemberReplacement(ctx context.Context, outbox jobs.Outbox, chats chatservice.Chats, q dto.MembersReplaceRequest) int {
+func applyMemberReplacement(ctx context.Context, outbox jobs.Outbox, chats chatservice.Chats, q dto.MembersReplaceRequest, owner payments.CancellationPayments) int {
 	client, user := chats.Redis, chats.Profile
 	db := outbox.DB
 	actor, _ := user["userId"].(string)
@@ -62,7 +62,7 @@ func applyMemberReplacement(ctx context.Context, outbox jobs.Outbox, chats chats
 					targets = append(targets, uid)
 				}
 			}
-			if payments.QueueAdminRemovals(ctx, db, outbox.Demo, id, targets, p.Actor) != nil {
+			if owner.Queue(ctx, outbox, id, targets, p.Actor) != nil {
 				return 503
 			}
 		}

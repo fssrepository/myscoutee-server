@@ -60,7 +60,7 @@ func RegisterParams(mux *http.ServeMux, authn *auth.Auth, labels map[*mongo.Data
 		}
 		author := strings.TrimSpace(q.AdminUserID)
 		// Java sends English defaults with separate translation keys.
-		messages := labels[a.DB].Bundle("en", "", "").Data
+		messages := labels[a.DB].Messages(r.Context(), "en").Bundle("en", "", "").Data
 		params := service.AdminParams{DB: a.DB, Group: group, Labels: messages,
 			Record: func(section, kind string, version int32) {
 				n := int64(1)

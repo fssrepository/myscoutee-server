@@ -19,23 +19,26 @@ pub struct ProjectionSignal {
     pub revisions: BTreeMap<ProjectionInput, i64>,
 }
 
+impl ProjectionSignal {
+    pub fn valid(&self) -> bool {
+        matches!(
+            self.producer.as_str(),
+            "affinity" | "events" | "notifications"
+        ) && !self.revisions.is_empty()
+            && self.revisions.values().all(|n| *n > 0)
+    }
+}
+
 // Receiving an older delivery after a timeout must not roll back a newer revision.
 pub async fn signal_projection_inputs(
     db: &Database,
     signal: &ProjectionSignal,
 ) -> Result<(), Error> {
-    if !matches!(
-        signal.producer.as_str(),
-        "affinity" | "events" | "notifications"
-    ) || signal.revisions.is_empty()
-    {
+    if !signal.valid() {
         return Err("invalid projection signal".into());
     }
     let mut fields = Document::new();
     for (input, revision) in &signal.revisions {
-        if *revision < 1 {
-            return Err("invalid projection revision".into());
-        }
         let key = match input {
             ProjectionInput::Derived => "derivedRevision",
             ProjectionInput::Queues => "queuesRevision",

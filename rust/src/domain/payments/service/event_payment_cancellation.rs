@@ -50,9 +50,7 @@ async fn cancellation_users(db: &Database, id: &str, eligible: bool) -> Result<V
         .collect())
 }
 
-async fn grant_changed_terms(outbox: &Outbox<'_>, event: &Document) -> Result<()> {
-    let id = text(event, "sourceId");
-    let stamp = text(event, "paidTermsChangedAtIso");
+pub(crate) async fn grant(outbox: &Outbox<'_>, id: &str, stamp: &str) -> Result<()> {
     if id.is_empty() || stamp.is_empty() {
         return Err(Error::custom("Missing terms revision"));
     }
@@ -73,7 +71,92 @@ async fn grant_changed_terms(outbox: &Outbox<'_>, event: &Document) -> Result<()
             doc! {"$set":{"eventChangeRefundEligible":true},"$inc":{"version":1_i64}},
         )
         .await?;
-    let users = cancellation_users(outbox.db, id, true).await?;
+    Ok(())
+}
+
+#[derive(Clone)]
+pub enum Payments {
+    Local,
+    #[cfg(feature = "transport")]
+    Remote(crate::domain::payments::transport::cancellations::Checkout),
+}
+
+impl Payments {
+    pub async fn queue(
+        &self,
+        outbox: &Outbox<'_>,
+        id: &str,
+        users: &[String],
+        actor: &str,
+    ) -> Result<()> {
+        if id.is_empty() || users.is_empty() {
+            return Ok(());
+        }
+        #[cfg(feature = "transport")]
+        if let Self::Remote(client) = self {
+            return client.queue(outbox, id, users, actor).await;
+        }
+        let mut scope = cancellation_scope(id);
+        scope.insert("userId", doc! {"$in":users});
+        scope.insert("bookingStatus", doc! {"$ne":"cancelled"});
+        scope.insert("refundRequestedTargetAmount", mongodb::bson::Bson::Null);
+        let mode = if outbox.demo { "DEMO" } else { "REAL" };
+        outbox.db.collection::<Document>("payments").update_many(scope,vec![doc!{"$set":{
+  "refundRequestedTargetAmount":"$amount","cancellationRequestedBy":{"$literal":actor},"cancellationReason":"event-member-removed","cancellationSessionMode":mode,
+  "version":{"$add":[{"$ifNull":["$version",0]},1_i64]}
+ }}]).await?;
+        Ok(())
+    }
+
+    pub(crate) async fn users(
+        &self,
+        outbox: &Outbox<'_>,
+        id: &str,
+        eligible: bool,
+    ) -> Result<Vec<String>> {
+        match self {
+            Self::Local => cancellation_users(outbox.db, id, eligible).await,
+            #[cfg(feature = "transport")]
+            Self::Remote(client) => client.users(outbox, id, eligible).await,
+        }
+    }
+    pub(crate) async fn complete(
+        &self,
+        outbox: &Outbox<'_>,
+        row: &Document,
+        reason: &str,
+    ) -> Result<()> {
+        match self {
+            Self::Local => complete_event_cancellation(outbox.db, outbox.demo, row, reason)
+                .await
+                .map(|_| ())
+                .map_err(|_| Error::custom("Booking refund pending")),
+            #[cfg(feature = "transport")]
+            Self::Remote(client) => client.complete(outbox, &payment_id(row), reason).await,
+        }
+    }
+    pub(crate) async fn acknowledge(&self, outbox: &Outbox<'_>, payment: &Document) -> Result<()> {
+        #[cfg(feature = "transport")]
+        if let Self::Remote(client) = self {
+            return client.acknowledge(outbox, &payment_id(payment)).await;
+        }
+        outbox.db.collection::<Document>("payments").update_one(doc!{"_id":payment.get("_id"),"bookingStatus":"cancelled","refundRequestedTargetAmount":payment.get("refundRequestedTargetAmount")},doc!{"$unset":{"refundRequestedTargetAmount":""},"$inc":{"version":1_i64}}).await?;
+        Ok(())
+    }
+}
+async fn grant_changed_terms(
+    outbox: &Outbox<'_>,
+    event: &Document,
+    payments: &Payments,
+) -> Result<()> {
+    let id = text(event, "sourceId");
+    let stamp = text(event, "paidTermsChangedAtIso");
+    match payments {
+        Payments::Local => grant(outbox, id, stamp).await?,
+        #[cfg(feature = "transport")]
+        Payments::Remote(client) => client.grant(outbox, id, stamp).await?,
+    }
+    let users = payments.users(outbox, id, true).await?;
     finish_changed_terms(outbox, event, users).await
 }
 
@@ -95,39 +178,113 @@ fn cancellation_mode_matches(row: &Document, demo: bool) -> bool {
     }
 }
 
-async fn refund_cancelled_event(outbox: &Outbox<'_>, event: &Document) -> Result<()> {
-    let id = text(event, "sourceId");
-    if id.is_empty() || !cancellation_mode_matches(event, outbox.demo) {
-        return Err(Error::custom("Invalid event cancellation scope"));
-    }
+fn pending_event(id: &str) -> Document {
     let mut pending = cancellation_scope(id);
     pending.insert(
         "$and",
         vec![doc! {"$or":[{"bookingStatus":{"$ne":"cancelled"}},{"$expr":remaining_refund()}]}],
     );
-    let payments = outbox.db.collection::<Document>("payments");
-    let batch: Vec<Document> = payments
-        .find(pending.clone())
-        .limit(20)
-        .await?
-        .try_collect()
-        .await?;
+    pending
+}
+
+impl Payments {
+    pub(crate) async fn pending(
+        &self,
+        outbox: &Outbox<'_>,
+        source: Option<&str>,
+    ) -> Result<Vec<Document>> {
+        #[cfg(feature = "transport")]
+        if let Self::Remote(client) = self {
+            return client.pending(outbox, source).await;
+        }
+        if let Some(id) = source {
+            return outbox
+                .db
+                .collection::<Document>("payments")
+                .find(pending_event(id))
+                .limit(20)
+                .await?
+                .try_collect()
+                .await;
+        }
+        let payments = outbox.db.collection::<Document>("payments");
+        myscoutee_base::common::OwnerQuery {
+            filter: requested_cancellations(),
+            sort: Document::new(),
+            skip: 0,
+            limit: 20,
+        }
+        .find(
+            &payments,
+            |row| text(row, "userId"),
+            |ids| matching_owners(outbox.db, outbox.routing, outbox.group, ids),
+        )
+        .await
+    }
+    pub(crate) async fn has_pending(&self, outbox: &Outbox<'_>, id: &str) -> Result<bool> {
+        #[cfg(feature = "transport")]
+        if let Self::Remote(client) = self {
+            return client.has_pending(outbox, id).await;
+        }
+        Ok(outbox
+            .db
+            .collection::<Document>("payments")
+            .find_one(pending_event(id))
+            .projection(doc! {"_id":1})
+            .await?
+            .is_some())
+    }
+}
+
+#[cfg(feature = "transport")]
+pub(crate) async fn cancellation_record(outbox: &Outbox<'_>, id: &str) -> Result<Document> {
+    let row = super::payment_refund::payment_record(outbox.db, id)
+        .await
+        .map_err(|_| Error::custom("Unknown cancellation payment"))?;
+    if text(&row, "auditKind") != "payment" || !cancellation_mode_matches(&row, outbox.demo) {
+        return Err(Error::custom("Invalid cancellation payment"));
+    }
+    Ok(row)
+}
+
+#[cfg(feature = "transport")]
+pub(crate) fn cancellation_view(row: Document) -> Document {
+    let mut item = doc! {"id":payment_id(&row)};
+    for key in [
+        "userId",
+        "sourceId",
+        "contextEventId",
+        "fulfillmentKind",
+        "cancellationSessionMode",
+        "cancellationReason",
+        "cancellationRequestedBy",
+    ] {
+        item.insert(key, row.get(key).cloned().unwrap_or_default());
+    }
+    item
+}
+
+async fn refund_cancelled_event(
+    outbox: &Outbox<'_>,
+    event: &Document,
+    payments: &Payments,
+) -> Result<()> {
+    let id = text(event, "sourceId");
+    if id.is_empty() || !cancellation_mode_matches(event, outbox.demo) {
+        return Err(Error::custom("Invalid event cancellation scope"));
+    }
     let mut failed = false;
-    for row in batch {
-        if complete_event_cancellation(outbox.db, outbox.demo, &row, "event-cancelled")
+    for row in payments.pending(outbox, Some(id)).await? {
+        if payments
+            .complete(outbox, &row, "event-cancelled")
             .await
             .is_err()
         {
             failed = true
         }
     }
-    let paid = cancellation_users(outbox.db, id, false).await?;
-    let complete = !failed
-        && payments
-            .find_one(pending)
-            .projection(doc! {"_id":1})
-            .await?
-            .is_none();
+    let paid = payments.users(outbox, id, false).await?;
+    let complete = !failed && !payments.has_pending(outbox, id).await?;
     finish_cancellation(outbox, event, paid, complete).await?;
     if failed {
         return Err(Error::custom("Event cancellation refund pending"));
@@ -141,97 +298,121 @@ pub fn watch<F: Future<Output = Result<()>> + Send + 'static>(
     login: Arc<AccountLogin>,
     remove: impl Fn(bool, Document, String, String) -> F + Send + Sync + Clone + 'static,
 ) {
+    let local_login = login.clone();
+    let local_remove = remove.clone();
+    watch_payments(stream, registry.clone(), login.clone(), move |job| {
+        let login = local_login.clone();
+        let remove = local_remove.clone();
+        async move { finish(&job, &login, &Payments::Local, &remove).await }
+    });
+    watch_events(stream, registry, login, Payments::Local, remove);
+}
+
+pub fn watch_events<F: Future<Output = Result<()>> + Send + 'static>(
+    stream: &Changes,
+    registry: Arc<NotificationRuleRegistry>,
+    login: Arc<AccountLogin>,
+    payments: Payments,
+    remove: impl Fn(bool, Document, String, String) -> F + Send + Sync + Clone + 'static,
+) {
+    watch_work(stream, registry, false, move |job| {
+        let login = login.clone();
+        let remove = remove.clone();
+        let payments = payments.clone();
+        async move { finish(&job, &login, &payments, &remove).await }
+    })
+}
+pub fn watch_payments<F: Future<Output = Result<()>> + Send + 'static>(
+    stream: &Changes,
+    registry: Arc<NotificationRuleRegistry>,
+    login: Arc<AccountLogin>,
+    wake: impl Fn(JobRule) -> F + Clone + Send + Sync + 'static,
+) {
+    watch_work(stream, registry, true, move |job| {
+        let login = login.clone();
+        let wake = wake.clone();
+        async move {
+            let mut outbox = login.roles(job.registry.demo).outbox;
+            outbox.group = job.group.as_deref();
+            if Payments::Local.pending(&outbox, None).await?.is_empty() {
+                return Ok(());
+            }
+            wake(job).await
+        }
+    })
+}
+
+fn watch_work<F: Future<Output = Result<()>> + Send + 'static>(
+    stream: &Changes,
+    registry: Arc<NotificationRuleRegistry>,
+    payment: bool,
+    run: impl Fn(JobRule) -> F + Send + Sync + Clone + 'static,
+) {
+    let (name, collection, fields, filter) = if payment {
+        (
+            "payment-cancellations",
+            "payments",
+            vec!["auditKind", "refundRequestedTargetAmount"],
+            requested_cancellations(),
+        )
+    } else {
+        (
+            "event-cancellations",
+            "events",
+            vec![
+                "cancelledAtIso",
+                "cancellationRefundsComplete",
+                "paidTermsRefundsPending",
+            ],
+            doc! {"$or":[{"cancelledAtIso":{"$ne":null},"cancellationRefundsComplete":false},{"paidTermsRefundsPending":true}]},
+        )
+    };
     stream.watch(Subscription {
-        name: "event-cancellations",
-        collections: vec!["events", "payments"],
-        fields: vec![
-            "cancelledAtIso",
-            "cancellationRefundsComplete",
-            "paidTermsRefundsPending",
-            "auditKind",
-            "refundRequestedTargetAmount",
-        ],
+        name,
+        collections: vec![collection],
+        fields,
         before_wakeup: None,
         disconnect: None,
         run: Arc::new(move || {
             let registry = registry.clone();
-            let login = login.clone();
-            let remove = remove.clone();
+            let filter = filter.clone();
+            let run = run.clone();
             Box::pin(async move {
-                run(
-                    &registry,
-                    login.roles(registry.demo).outbox,
-                    login.databases.shared,
-                    remove,
-                )
-                .await
+                let rows = registry.db.collection::<Document>(collection);
+                let pending = || rows.find_one(filter.clone()).projection(doc! {"_id":1});
+                if pending().await?.is_none() {
+                    return Ok(None);
+                }
+                let mut failure = None;
+                for job in registry.configured_groups(RULE).await? {
+                    if let Err(e) = run(job).await {
+                        failure = Some(e)
+                    }
+                }
+                if let Some(e) = failure {
+                    return Err(e);
+                }
+                Ok(pending()
+                    .await?
+                    .map(|_| Instant::now() + Duration::from_secs(5)))
             })
         }),
-    });
-}
-async fn has_cancellation_work(db: &Database) -> Result<bool> {
-    let filter = doc! {"$or":[{"cancelledAtIso":{"$ne":null},"cancellationRefundsComplete":false},{"paidTermsRefundsPending":true}]};
-    Ok(db
-        .collection::<Document>("events")
-        .find_one(filter)
-        .projection(doc! {"_id":1})
-        .await?
-        .is_some()
-        || db
-            .collection::<Document>("payments")
-            .find_one(requested_cancellations())
-            .projection(doc! {"_id":1})
-            .await?
-            .is_some())
+    })
 }
 
-pub async fn run<F: Future<Output = Result<()>> + Send>(
-    registry: &Arc<NotificationRuleRegistry>,
-    outbox: Outbox<'_>,
-    shared: bool,
-    remove: impl Fn(bool, Document, String, String) -> F + Sync,
-) -> Result<Option<Instant>> {
-    if !has_cancellation_work(outbox.db).await? {
-        return Ok(None);
-    }
-    let mut failure = None;
-    for job in registry.configured_groups(RULE).await? {
-        let scoped = Outbox {
-            group: job.group.as_deref(),
-            ..outbox
-        };
-        if let Err(err) = cancellation_group(&job, &scoped, shared, &remove).await {
-            failure = Some(err)
-        }
-    }
-    if let Some(err) = failure {
-        return Err(err);
-    }
-    Ok(has_cancellation_work(outbox.db)
-        .await?
-        .then(|| Instant::now() + Duration::from_secs(5)))
-}
-
-async fn cancellation_group<F: Future<Output = Result<()>> + Send>(
+pub async fn finish<F: Future<Output = Result<()>> + Send>(
     job: &JobRule,
-    outbox: &Outbox<'_>,
-    shared: bool,
+    login: &AccountLogin,
+    payments: &Payments,
     remove: &(impl Fn(bool, Document, String, String) -> F + Sync),
 ) -> Result<()> {
+    let shared = login.databases.shared;
+    let outbox = &Outbox {
+        group: job.group.as_deref(),
+        ..login.roles(job.registry.demo).outbox
+    };
     let (cancelled, changed) = cancellation_events(outbox.db, outbox.group).await?;
-    let payments = outbox.db.collection::<Document>("payments");
-    let requested = myscoutee_base::common::OwnerQuery {
-        filter: requested_cancellations(),
-        sort: Document::new(),
-        skip: 0,
-        limit: 20,
-    }
-    .find(
-        &payments,
-        |row| text(row, "userId"),
-        |ids| matching_owners(outbox.db, outbox.routing, outbox.group, ids),
-    )
-    .await?;
+    let requested = payments.pending(outbox, None).await?;
     if cancelled.is_empty() && changed.is_empty() && requested.is_empty() {
         return Ok(());
     }
@@ -255,9 +436,10 @@ async fn cancellation_group<F: Future<Output = Result<()>> + Send>(
                 continue;
             }
             let result = if is_cancelled {
-                refund_cancelled_event(&cancellation_outbox(*outbox, &row, shared), &row).await
+                refund_cancelled_event(&cancellation_outbox(*outbox, &row, shared), &row, payments)
+                    .await
             } else {
-                grant_changed_terms(outbox, &row).await
+                grant_changed_terms(outbox, &row, payments).await
             };
             if let Err(err) = result {
                 failure = Some(err)
@@ -268,6 +450,7 @@ async fn cancellation_group<F: Future<Output = Result<()>> + Send>(
         if let Err(err) = finish_requested_cancellation(
             &cancellation_outbox(*outbox, &payment, shared),
             &payment,
+            payments,
             remove,
         )
         .await
@@ -283,28 +466,6 @@ async fn cancellation_group<F: Future<Output = Result<()>> + Send>(
     Ok(())
 }
 
-pub async fn queue_admin_removals(
-    db: &Database,
-    demo: bool,
-    id: &str,
-    users: &[String],
-    actor: &str,
-) -> Result<()> {
-    if id.is_empty() || users.is_empty() {
-        return Ok(());
-    }
-    let mut scope = cancellation_scope(id);
-    scope.insert("userId", doc! {"$in":users});
-    scope.insert("bookingStatus", doc! {"$ne":"cancelled"});
-    scope.insert("refundRequestedTargetAmount", mongodb::bson::Bson::Null);
-    let mode = if demo { "DEMO" } else { "REAL" };
-    db.collection::<Document>("payments").update_many(scope,vec![doc!{"$set":{
-  "refundRequestedTargetAmount":"$amount","cancellationRequestedBy":{"$literal":actor},"cancellationReason":"event-member-removed","cancellationSessionMode":mode,
-  "version":{"$add":[{"$ifNull":["$version",0]},1_i64]}
- }}]).await?;
-    Ok(())
-}
-
 fn requested_cancellations() -> Document {
     doc! {"auditKind":"payment","refundRequestedTargetAmount":{"$gt":0}}
 }
@@ -312,6 +473,7 @@ fn requested_cancellations() -> Document {
 async fn finish_requested_cancellation<F: Future<Output = Result<()>> + Send>(
     outbox: &Outbox<'_>,
     payment: &Document,
+    payments: &Payments,
     remove: &(impl Fn(bool, Document, String, String) -> F + Sync),
 ) -> Result<()> {
     let mut id = text(payment, "sourceId");
@@ -332,9 +494,7 @@ async fn finish_requested_cancellation<F: Future<Output = Result<()>> + Send>(
         return Err(Error::custom("Invalid booking cancellation scope"));
     }
     let db = outbox.db;
-    complete_event_cancellation(db, outbox.demo, payment, reason)
-        .await
-        .map_err(|_| Error::custom("Booking refund pending"))?;
+    payments.complete(outbox, payment, reason).await?;
     let current = db
         .collection::<Document>("activityMembers")
         .find_one(doc! {"ownerType":"event","ownerId":id,"userId":uid})
@@ -348,7 +508,7 @@ async fn finish_requested_cancellation<F: Future<Output = Result<()>> + Send>(
             .ok_or_else(|| Error::custom("Missing cancellation actor"))?;
         remove(outbox.demo, profile, id.into(), uid.into()).await?;
     }
-    let eligible = cancellation_users(db, id, true).await?;
+    let eligible = payments.users(outbox, id, true).await?;
     refresh_refund_eligibility(db, id, &eligible).await?;
     notify_cancellation(
         outbox,
@@ -360,8 +520,7 @@ async fn finish_requested_cancellation<F: Future<Output = Result<()>> + Send>(
         uid,
     )
     .await?;
-    db.collection::<Document>("payments").update_one(doc!{"_id":payment.get("_id"),"bookingStatus":"cancelled","refundRequestedTargetAmount":payment.get("refundRequestedTargetAmount")},doc!{"$unset":{"refundRequestedTargetAmount":""},"$inc":{"version":1_i64}}).await?;
-    Ok(())
+    payments.acknowledge(outbox, payment).await
 }
 
 pub async fn request_participant_cancellation(

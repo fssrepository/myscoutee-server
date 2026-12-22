@@ -29,13 +29,13 @@ import (
 
 const path = "/activities/events/members"
 
-func RegisterMembers(mux *http.ServeMux, a *auth.Auth, client redis.Client, state chat.ChatState) {
+func RegisterMembers(mux *http.ServeMux, a *auth.Auth, client redis.Client, state chat.ChatState, owner payments.CancellationPayments) {
 	mux.HandleFunc("POST /activities/events/invite-candidates", a.Require(inviteCandidates))
 	mux.HandleFunc("POST "+path+"/replace", a.Require(func(w http.ResponseWriter, r *http.Request, accounts account.Accounts, p *account.Principal) {
-		replaceMembers(w, r, accounts, p, state)
+		replaceMembers(w, r, accounts, p, state, owner)
 	}))
 	handler := func(w http.ResponseWriter, r *http.Request, accounts account.Accounts, p *account.Principal) {
-		members(w, r, accounts, p, client, state)
+		members(w, r, accounts, p, client, state, owner)
 	}
 	mux.HandleFunc("GET "+path, a.Require(handler))
 	mux.HandleFunc("POST "+path+"/sync", a.Require(handler))
@@ -78,7 +78,7 @@ func summaries(w http.ResponseWriter, r *http.Request, a account.Accounts, p *ac
 	bootstrap.JSON(w, 200, result)
 }
 
-func members(w http.ResponseWriter, r *http.Request, a account.Accounts, p *account.Principal, client redis.Client, state chat.ChatState) {
+func members(w http.ResponseWriter, r *http.Request, a account.Accounts, p *account.Principal, client redis.Client, state chat.ChatState, owner payments.CancellationPayments) {
 	var req dto.MembersRequest
 	pending := false
 	if r.Method == "GET" {
@@ -129,7 +129,7 @@ func members(w http.ResponseWriter, r *http.Request, a account.Accounts, p *acco
 		return
 	}
 	if r.URL.Path == path+"/action" && strings.TrimSpace(req.Owner.Kind) == "event" {
-		eventAction(w, r, a, p, client, state, req)
+		eventAction(w, r, a, p, client, state, req, owner)
 		return
 	}
 	if r.URL.Path == path+"/action" && (req.Owner.Kind == "asset" || req.Owner.Kind == "subEvent" || req.Owner.Kind == "group") {
@@ -229,14 +229,14 @@ func members(w http.ResponseWriter, r *http.Request, a account.Accounts, p *acco
 	bootstrap.JSON(w, 200, rows)
 }
 
-func eventAction(w http.ResponseWriter, r *http.Request, a account.Accounts, p *account.Principal, client redis.Client, state chat.ChatState, req dto.MembersRequest) {
+func eventAction(w http.ResponseWriter, r *http.Request, a account.Accounts, p *account.Principal, client redis.Client, state chat.ChatState, req dto.MembersRequest, owner payments.CancellationPayments) {
 	ctx := r.Context()
 	actor, _ := p.User["userId"].(string)
 	id, target := strings.TrimSpace(req.Owner.ID), strings.TrimSpace(req.TargetUserID)
 	var result service.EventActionResult
 	var code int
 	if strings.TrimSpace(req.Action) == "remove" {
-		_, code = ApplyEventRemoval(ctx, a.Roles().Outbox, client, state, p.User, id, target)
+		_, code = ApplyEventRemoval(ctx, a.Roles().Outbox, client, state, p.User, id, target, owner)
 	} else if strings.TrimSpace(req.Action) == "accept" {
 		var approval *service.EventApproval
 		approval, code = service.ApproveEventMember(ctx, a.DB, p.User, id, target, payments.ApprovalPayment, payments.FinalizeReservation)
@@ -317,10 +317,10 @@ func actionResponse(w http.ResponseWriter, r *http.Request, a account.Accounts, 
 	bootstrap.JSON(w, 200, bson.M{"members": rows, "counterOverrides": counters, "group": nil})
 }
 
-func ApplyEventRemoval(ctx context.Context, outbox jobs.Outbox, client redis.Client, state chat.ChatState, user bson.M, id, target string) (bool, int) {
+func ApplyEventRemoval(ctx context.Context, outbox jobs.Outbox, client redis.Client, state chat.ChatState, user bson.M, id, target string, owner payments.CancellationPayments) (bool, int) {
 	actor, _ := user["userId"].(string)
 	db := outbox.DB
-	queue := func() error { return payments.QueueAdminRemovals(ctx, db, outbox.Demo, id, []string{target}, actor) }
+	queue := func() error { return owner.Queue(ctx, outbox, id, []string{target}, actor) }
 	cleanup := func(now string) (map[string]string, error) {
 		return assets.RemoveEventMembers(ctx, db, id, []string{target}, user, now, outbox, profiles.RefreshAssetCounters)
 	}

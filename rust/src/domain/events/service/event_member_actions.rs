@@ -125,8 +125,12 @@ pub async fn expire_pending_checkout(
     id: &str,
     uid: &str,
     now: &str,
+    keep: impl Future<Output = mongodb::error::Result<bool>>,
 ) -> mongodb::error::Result<bool> {
     let _guard = event_join_lock(id).lock().await;
+    if keep.await? {
+        return Ok(false);
+    }
     expire_pending_locked(db, id, uid, now).await
 }
 pub fn deleted_member_fields(actor: &str, now: &str) -> Document {
@@ -140,15 +144,6 @@ async fn expire_pending_locked(
     now: &str,
 ) -> mongodb::error::Result<bool> {
     use super::activities_members::invitation;
-    use crate::domain::payments::service::event_checkout_basket::load_basket;
-    if load_basket(db, uid, id).await?.is_some_and(|basket| {
-        basket
-            .items
-            .iter()
-            .any(|i| i.status == "pay" || i.expires_at_iso.as_str() > now)
-    }) {
-        return Ok(false);
-    }
     let members = db.collection::<Document>("activityMembers");
     let mut filter = doc! {"ownerType":"event","ownerId":id,"userId":uid};
     let Some(current) = members.find_one(filter.clone()).await? else {
@@ -240,6 +235,12 @@ pub async fn approve_event_member(
         .await
         .map_err(|_| STORAGE)?;
     if expired {
+        if keep_basket(db, id, target, &now)
+            .await
+            .map_err(|_| STORAGE)?
+        {
+            return Ok(None);
+        }
         let changed = expire_pending_locked(db, id, target, &now)
             .await
             .map_err(|_| STORAGE)?;
@@ -491,5 +492,20 @@ pub async fn change_event_member_status(
         at,
         action: label,
         description,
+    }))
+}
+
+pub async fn keep_basket(
+    db: &Database,
+    id: &str,
+    uid: &str,
+    now: &str,
+) -> mongodb::error::Result<bool> {
+    use crate::domain::payments::service::event_checkout_basket::load_basket;
+    Ok(load_basket(db, uid, id).await?.is_some_and(|basket| {
+        basket
+            .items
+            .iter()
+            .any(|i| i.status == "pay" || i.expires_at_iso.as_str() > now)
     }))
 }

@@ -280,6 +280,8 @@ impl HelpCenter<'_> {
             };
             let message = self
                 .messages
+                .messages(self.accept)
+                .await
                 .snapshot()
                 .request_message(self.accept, &key)
                 .unwrap_or_default()
