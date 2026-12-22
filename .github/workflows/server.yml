@@ -1,0 +1,12 @@
+name: Go server
+on:
+  push:
+    tags: ['v[0-9]*.[0-9]*.[0-9]*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  server:
+    uses: fssrepository/myscoutee-ci/.github/workflows/server.yml@4d1ba6ada36d5c79471fb7b1dd2a4bfc51157963
