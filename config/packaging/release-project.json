@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "packageName": "myscoutee",
+  "runtimeIdentity": {
+    "uid": 10001,
+    "gid": 10001
+  },
+  "images": [
+    {
+      "service": "server",
+      "container": "myscoutee",
+      "repository": "myscoutee-server",
+      "tagSuffix": "prod",
+      "environment": "MYSCOUTEE_PRODUCTION_IMAGE",
+      "sinceVersion": "0.0.0"
+    }
+  ]
+}

@@ -2,7 +2,9 @@ package security
 
 import (
 	"context"
+	"errors"
 	"slices"
+	"strings"
 
 	"go.mongodb.org/mongo-driver/v2/bson"
 	"go.mongodb.org/mongo-driver/v2/mongo"
@@ -12,9 +14,43 @@ import (
 	policy "github.com/fssrepository/myscoutee-base/server/go/domain/access/security/media"
 	"github.com/fssrepository/myscoutee-base/server/go/domain/chat/mapper"
 	"github.com/fssrepository/myscoutee-base/server/go/domain/chat/service"
+	"github.com/fssrepository/myscoutee-base/server/go/domain/media/api"
+	"github.com/fssrepository/myscoutee-server/go/domain/accounts/repository"
 )
 
+// Media sessions identify the account even when the upload belongs to its
+// selected workspace profile. Only saved profile images inherit this access.
+func workspaceProfileImage(u bson.M, urls []string, lookup func(string, string) (bson.M, int)) (bool, error) {
+	viewer, group := mapper.Text(u, "userId"), mapper.Text(u, "activeWorkspaceGroupId")
+	if viewer == "" || group == "" || len(urls) == 0 {
+		return false, nil
+	}
+	image := api.ManagedImageSetGroupKey(urls[0])
+	if !strings.HasPrefix(image, "private/images/group-") {
+		return false, nil
+	}
+	profile, status := lookup(viewer, group)
+	if status >= 500 {
+		return false, errors.New("workspace profile lookup failed")
+	}
+	if status != 0 || !api.OwnedImageReference(urls[0], mapper.Text(profile, "userId")) {
+		return false, nil
+	}
+	images, _ := profile["images"].(bson.A)
+	return slices.ContainsFunc(images, func(value any) bool {
+		ref, ok := value.(string)
+		return ok && slices.Contains(urls, ref)
+	}), nil
+}
+
 func ResourceMedia(ctx context.Context, db *mongo.Database, u bson.M, urls []string) (bool, bool, error) {
+	owned, err := workspaceProfileImage(u, urls, func(account, group string) (bson.M, int) {
+		_, _, profile, status := repository.Workspace(ctx, db, account, group)
+		return profile, status
+	})
+	if owned || err != nil {
+		return owned, owned, err
+	}
 	viewer := mapper.Text(u, "userId")
 	account, ok := u["accountUserId"].(string)
 	if !ok {

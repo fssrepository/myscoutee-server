@@ -19,3 +19,13 @@ From this repository root, run the command for the desired language.
 In the deployment repository, `server/app` pins the server commit. Compose and
 release builds provide the selected Base sources as the `server-base` Docker
 build context. The deployment checkout does not contain a second Base tree.
+
+## Server image releases
+
+A version tag runs the shared Go tests and builds the Linux executable and the
+production image from the same commit. The workflow publishes the image to
+GHCR with the job's built-in package permission. Grant this repository Actions
+write access to the existing container package before its first publication.
+The release includes the executable, `server-package.json` and
+`published-images.json`. Consumers verify the revision, executable checksum
+and image digest. The product owns deployment, signing and the installer.

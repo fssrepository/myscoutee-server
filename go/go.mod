@@ -5,7 +5,7 @@ go 1.26.0
 require (
 	github.com/cloudflare/circl v1.6.4
 	github.com/coder/websocket v1.8.16
-	github.com/fssrepository/myscoutee-base/server/go v1.6.0-go
+	github.com/fssrepository/myscoutee-base/server/go v1.6.1-go
 	github.com/fssrepository/myscoutee-registry v1.5.2
 	github.com/robfig/cron/v3 v3.0.1
 	go.mongodb.org/mongo-driver/v2 v2.11.0
