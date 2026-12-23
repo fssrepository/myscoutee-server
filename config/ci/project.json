@@ -6,6 +6,6 @@
   ],
   "variables": {
     "LAB_GITHUB_REPOSITORY": "fssrepository/myscoutee-server",
-    "MYSCOUTEE_COMPATIBLE_PACKAGE_VERSIONS": "1.5.0"
+    "MYSCOUTEE_COMPATIBLE_PACKAGE_VERSIONS": "1.6.0"
   }
 }
